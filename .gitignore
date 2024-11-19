@@ -1,0 +1,7 @@
+.pytest_cache
+.coverage
+.coveragerc
+test_yourmt3.sh
+train_yourmt3.sh
+yourmt3_test_full_error_6433008.err
+yourmt3_test_full_output_6433008.out
