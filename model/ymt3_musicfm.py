@@ -99,9 +99,10 @@ class YourMT3(pl.LightningModule):
             shared_cfg = default_shared_cfg  # default config, not overwritten by args of trainer
 
         # Spec Layer (need to define here to infer max token length)
+
         self.spectrogram, spec_output_shape = get_spectrogram_layer_from_audio_cfg(
             audio_cfg)  # can be spec or melspec; output_shape is (T, F)
-        model_cfg["feat_length"] = spec_output_shape[0]  # T of (T, F)
+        model_cfg["feat_length"] = 125 #spec_output_shape[0]  # T of (T, F)
 
         # Task manger and Tokens
         self.task_manager = task_manager
@@ -303,8 +304,8 @@ class YourMT3(pl.LightningModule):
             #musicfm_config = MusicFMConfig()
             #musicfm_config.update(self.model_cfg["encoder"]["musicfm"])
             self.encoder = MusicFM25Hz( is_flash = False, 
-                                        stat_path = os.path.join('/share/prj-amt/amt/src/model/', "musicfm", "data", "msd_stats.json"), 
-                                        model_path = os.path.join('/share/prj-amt/amt/src/model/', "musicfm", "data", "pretrained_msd.pt"))
+                                        stat_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "msd_stats.json"), 
+                                        model_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "pretrained_msd.pt"))
 
         if self.decoder_type == "t5":
             self.decoder = T5DecoderYMT3(self.model_cfg["decoder"]["t5"], t5_config)
@@ -460,7 +461,7 @@ class YourMT3(pl.LightningModule):
         dec_input_ids = self.shift_right_fn(labels)  # t5:(B, N), multi-t5:(B, C, N)
         dec_inputs_embeds = self.embed_tokens(dec_input_ids)  # t5:(B, N, D), multi-t5:(B, C, N, D)
         dec_hs, _ = self.decoder(inputs_embeds=dec_inputs_embeds, encoder_hidden_states=enc_hs, return_dict=False)
-
+        print('shape after dec', dec_hs.shape)
         if self.model_cfg["tie_word_embeddings"] is True:
             dec_hs = dec_hs * (self.model_cfg["decoder"][self.decoder_type]["d_model"]**-0.5)
 

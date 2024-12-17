@@ -32,6 +32,12 @@ task_cfg = {
         "train_program_vocab": program_vocab_presets["mt3_full_plus"],
         "train_drum_vocab": drum_vocab_presets["gm"],
     },
+    "musicfm_full_plus": { # 34 classes (except drums) as in MT3 paper + singing + drum class
+        "name": "musicfm_full_plus",
+        "train_program_vocab": program_vocab_presets["mt3_full_plus"],
+        "train_drum_vocab": drum_vocab_presets["gm"],
+        "max_note_token_length": 8192,
+    },
     "gm_ext_plus": { # 13 classes + singing + chorus (except drums) 
         "name": "gm_ext_plus",
         "train_program_vocab": program_vocab_presets["gm_ext_plus"],

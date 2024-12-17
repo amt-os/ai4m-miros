@@ -104,7 +104,7 @@ model_cfg = {
     },
     "decoder": {
         "t5": {
-            "d_model": 512, # Hidden size of T5 encoder. If encoder has lower dim, it is projected to this dim for enc-dec cross att.
+            "d_model": 1024, # Hidden size of T5 encoder. If encoder has lower dim, it is projected to this dim for enc-dec cross att.
             "num_heads": 6,
             "num_layers": 8,
             "dropout_rate": 0.05,
@@ -125,7 +125,7 @@ model_cfg = {
     },
     "feat_length": "auto", # Input audio feature length for encoder. Automatically inferred by audio_cfg.
         # mt3: 256 time steps
-    "event_length": 1024,  # max length of event tokens excluding task tokens <-- 128 for multi-t5
+    "event_length": 2048,  # max length of event tokens excluding task tokens <-- 128 for multi-t5
     "init_factor": 1.0, # initialization factor for embedding layers
 }
 
