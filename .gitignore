@@ -12,3 +12,4 @@ model/musicfm/data/
 **/__pycache__/
 baseline_perceiver_singlet5_6582005.err
 baseline_perceiver_singlet5_6582005.out
+train_perciver_multit5.sh
