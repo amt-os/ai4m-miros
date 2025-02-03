@@ -28,8 +28,8 @@ model_cfg:
 - 'train.py' arguments can override these defaults.
 """
 model_cfg = {
-    "encoder_type": "t5",  # {"t5", "perceiver-tf", "conformer", "musicfm", "flash_t5"}
-    "decoder_type": "t5", # {"t5", "flash_t5," "multi-t5"}
+    "encoder_type": "t5",  # {"t5", "perceiver-tf", "conformer", "musicfm"}
+    "decoder_type": "t5", # {"t5", "multi-t5"}
     "pre_encoder_type": "default",  # {None, "default", "conv", "conv1d", "conv2d_avpt"} by default, t5:None, perceiver:conv.
     "pre_encoder_type_default": {"t5": None, "perceiver-tf": "conv", "conformer": None,  "musicfm": None},
     "pre_decoder_type": "default", # {None, 'linear', 'conv1', 'mlp', 'group_linear'} see model/projection_layer.py
