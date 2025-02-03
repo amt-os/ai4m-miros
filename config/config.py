@@ -28,15 +28,16 @@ model_cfg:
 - 'train.py' arguments can override these defaults.
 """
 model_cfg = {
-    "encoder_type": "t5",  # {"t5", "perceiver-tf", "conformer"}
+    "encoder_type": "t5",  # {"t5", "perceiver-tf", "conformer", "musicfm"}
     "decoder_type": "t5", # {"t5", "multi-t5"}
     "pre_encoder_type": "default",  # {None, "default", "conv", "conv1d", "conv2d_avpt"} by default, t5:None, perceiver:conv.
-    "pre_encoder_type_default": {"t5": None, "perceiver-tf": "conv", "conformer": None},
+    "pre_encoder_type_default": {"t5": None, "perceiver-tf": "conv", "conformer": None,  "musicfm": None},
     "pre_decoder_type": "default", # {None, 'linear', 'conv1', 'mlp', 'group_linear'} see model/projection_layer.py
     "pre_decoder_type_default": { # [enc_type][dec_type]
         "t5": {"t5": None,},
         "perceiver-tf": {"t5": "linear", "multi-t5": "mc_shared_linear"},
         "conformer": {"t5": None,},
+        "musicfm": {"t5": None,},
     },
     "conv_out_channels": 128, # number of filters for 'conv' pre_encoder. Otherwise ignored.
     "t5_basename": "google/t5-v1_1-small", 
@@ -95,6 +96,11 @@ model_cfg = {
             "conv_kernel": (10, 3, 3, 3, 3, 3, 3),
             "conv_depthwise_kernel_size": 31,
         },
+        "musicfm": { 
+            "is_flash": True, 
+            "stat_path": os.path.join('/share/prj-amt/amt/src/model/', "musicfm", "data", "msd_stats.json"), 
+            "model_path": os.path.join('/share/prj-amt/amt/src/model/', "musicfm", "data", "pretrained_msd.pt"),}
+
     },
     "decoder": {
         "t5": {
