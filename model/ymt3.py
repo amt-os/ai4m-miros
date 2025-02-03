@@ -21,6 +21,8 @@ import numpy as np
 import wandb
 from einops import rearrange
 
+from model.musicfm.model.musicfm_25hz import MusicFM25Hz
+from model.musicfm.model.utils import get_feat_length, TemporalUpsample
 from transformers import T5Config
 from model.t5mod import T5EncoderYMT3, T5DecoderYMT3, MultiChannelT5Decoder
 from model.t5mod_helper import task_cond_dec_generate
@@ -100,7 +102,12 @@ class YourMT3(pl.LightningModule):
         # Spec Layer (need to define here to infer max token length)
         self.spectrogram, spec_output_shape = get_spectrogram_layer_from_audio_cfg(
             audio_cfg)  # can be spec or melspec; output_shape is (T, F)
-        model_cfg["feat_length"] = spec_output_shape[0]  # T of (T, F)
+        self.input_frames = audio_cfg["input_frames"]
+        if model_cfg["encoder_type"] == 'musicfm':
+             input_frames = audio_cfg["input_frames"]
+             model_cfg["feat_length"] = get_feat_length(input_frames) ## function used is a bit hacky, might fail on edge cases. 
+        else:
+            model_cfg["feat_length"] = spec_output_shape[0]  # T of (T, F)
 
         # Task manger and Tokens
         self.task_manager = task_manager
@@ -111,7 +118,7 @@ class YourMT3(pl.LightningModule):
         self.use_task_cond_decoder = bool(model_cfg["use_task_conditional_decoder"])
 
         # Select Encoder type, Model-specific Config
-        assert model_cfg["encoder_type"] in ["t5", "perceiver-tf", "conformer"]
+        assert model_cfg["encoder_type"] in ["t5", "perceiver-tf", "conformer", "musicfm"]
         assert model_cfg["decoder_type"] in ["t5", "multi-t5"]
         self.encoder_type = model_cfg["encoder_type"]  # {"t5", "perceiver-tf", "conformer"}
         self.decoder_type = model_cfg["decoder_type"]  # {"t5", "multi-t5"}
@@ -209,6 +216,9 @@ class YourMT3(pl.LightningModule):
             self.encoder_output_shape = encoder_output_shape
             self.decoder_input_shape = decoder_input_shape
             self.pre_decoder.append(proj_layer)
+        elif self.encoder_type == "musicfm" and self.decoder_type == "t5":
+            proj_layer = TemporalUpsample(input_dim = 1024, output_dim = 512)
+            self.pre_decoder.append(proj_layer)
         elif self.encoder_type in ["t5", "conformer"] and self.decoder_type == "t5":
             pass
         elif self.encoder_type == "perceiver-tf" and self.decoder_type == "multi-t5":
@@ -225,7 +235,7 @@ class YourMT3(pl.LightningModule):
                 f"Encoder type {self.encoder_type} and decoder type {self.decoder_type} is not implemented yet.")
 
         # Positional Encoding, Vocab, etc.
-        if self.encoder_type in ["t5", "conformer"]:
+        if self.encoder_type in ["t5", "conformer", "musicfm"]:
             encoder_config["num_max_positions"] = decoder_config["num_max_positions"] = model_cfg["num_max_positions"]
         else:  # perceiver-tf uses separate positional encoding
             encoder_config["num_max_positions"] = model_cfg["feat_length"]
@@ -298,6 +308,17 @@ class YourMT3(pl.LightningModule):
             conformer_config = ConformerYMT3Config()
             conformer_config.update(self.model_cfg["encoder"]["conformer"])
             self.encoder = ConformerYMT3Encoder(conformer_config)
+
+        elif self.encoder_type == 'musicfm':
+            if self.model_cfg["encoder"]["musicfm"]["is_flash"]: ## need to set bf16 or f16 for flash attention -- check to do manually if trainig fails
+                self.encoder = MusicFM25Hz( is_flash = True, 
+                                        stat_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "msd_stats.json"), 
+                                        model_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "pretrained_msd.pt"))#.to(torch.bfloat16)
+                #print("Succesful flash musicfm")
+            else:
+                self.encoder = MusicFM25Hz( is_flash = False, 
+                                        stat_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "msd_stats.json"), 
+                                        model_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "pretrained_msd.pt"))
 
         if self.decoder_type == "t5":
             self.decoder = T5DecoderYMT3(self.model_cfg["decoder"]["t5"], t5_config)
@@ -373,11 +394,18 @@ class YourMT3(pl.LightningModule):
                     pshift_range=[self.test_pitch_shift_semitone, self.test_pitch_shift_semitone])
 
     def configure_optimizers(self) -> None:
+
+        if self.encoder_type == "musicfm":
+            pretrained_encoder = True
+        else:
+            pretrained_encoder = False
+
         """Configure optimizer and scheduler"""
         optimizer, base_lr = get_optimizer(models_dict=self.named_parameters(),
                                            optimizer_name=self.hparams.optimizer_name,
                                            base_lr=self.hparams.base_lr,
-                                           weight_decay=self.hparams.weight_decay)
+                                           weight_decay=self.hparams.weight_decay,
+                                           pretrained_encoder = pretrained_encoder)
 
         if self.hparams.optimizer_name.lower() == 'adafactor' and self.hparams.base_lr == None:
             print("Using AdaFactor with auto learning rate and no scheduler")
@@ -421,16 +449,25 @@ class YourMT3(pl.LightningModule):
 
         NOTE: all the commented shapes are in the case of original MT3 setup.
         """
-        x = self.spectrogram(x)  # mel-/spectrogram: (b, 256, 512) or (B, T, F)
-        x = self.pre_encoder(x)  # projection to d_model: (B, 256, 512)
+            
+        if self.encoder_type == 'musicfm':
+            pass
+        else:
+            x = self.spectrogram(x)  # mel-/spectrogram: (b, 256, 512) or (B, T, F)
+            x = self.pre_encoder(x)  # projection to d_model: (B, 256, 512)
 
         # TODO: task_cond_encoder would not work properly because of 3-d task_tokens
         # if task_tokens is not None and task_tokens.numel() > 0 and self.use_task_cond_encoder is True:
         #     # append task embedding to encoder input
         #     task_embed = self.embed_tokens(task_tokens)  # (B, task_len, 512)
         #     x = torch.cat([task_embed, x], dim=1)  # (B, task_len + 256, 512)
-        enc_hs = self.encoder(inputs_embeds=x)["last_hidden_state"]  # (B, T', D)
+
+        if self.encoder_type == 'musicfm':
+            enc_hs = self.encoder.get_latent(x, layer_ix=12)
+        else:
+            enc_hs = self.encoder(inputs_embeds=x)["last_hidden_state"]  # (B, T', D)
         enc_hs = self.pre_decoder(enc_hs)  # (B, T', D) or (B, K, T, D)
+        #print('Shape after Encoder:', enc_hs.shape)
 
         # if task_tokens is not None and task_tokens.numel() > 0 and self.use_task_cond_decoder is True:
         #     # append task token to decoder input and output label
@@ -442,8 +479,12 @@ class YourMT3(pl.LightningModule):
             labels = labels.squeeze(1)  # (B, N)
 
         dec_input_ids = self.shift_right_fn(labels)  # t5:(B, N), multi-t5:(B, C, N)
+        ## if Mllama we do set_input_embedding = self.embed_tokens
         dec_inputs_embeds = self.embed_tokens(dec_input_ids)  # t5:(B, N, D), multi-t5:(B, C, N, D)
+        
         dec_hs, _ = self.decoder(inputs_embeds=dec_inputs_embeds, encoder_hidden_states=enc_hs, return_dict=False)
+
+        #print('shape after dec', dec_hs.shape)
 
         if self.model_cfg["tie_word_embeddings"] is True:
             dec_hs = dec_hs * (self.model_cfg["decoder"][self.decoder_type]["d_model"]**-0.5)
@@ -454,6 +495,8 @@ class YourMT3(pl.LightningModule):
         labels = labels.masked_fill(labels == 0, value=-100)  # ignore pad tokens for loss
         loss_fct = CrossEntropyLoss(ignore_index=-100)
         loss = loss_fct(logits.view(-1, logits.size(-1)), labels.view(-1))
+
+        #print('loss', loss, 'logits', logits)
         return {"logits": logits, "loss": loss}
 
     def inference(self,
@@ -474,15 +517,24 @@ class YourMT3(pl.LightningModule):
         if self.test_pitch_shift_layer is not None:
             x_ps = self.pitchshift(x, self.test_pitch_shift_semitone)
             x = x_ps
-
+       
+        if self.encoder_type == 'musicfm':
+            pass
+        else:
+            x = self.spectrogram(x)  # mel-/spectrogram: (b, 256, 512) or (B, T, F)
+            x = self.pre_encoder(x)  # projection to d_model: (B, 256, 512)
         # From spectrogram to pre-decoder is the same pipeline as in forward()
-        x = self.spectrogram(x)  # mel-/spectrogram: (b, 256, 512) or (B, T, F)
-        x = self.pre_encoder(x)  # projection to d_model: (B, 256, 512)
+
         if task_tokens is not None and task_tokens.numel() > 0 and self.use_task_cond_encoder is True:
             # append task embedding to encoder input
             task_embed = self.embed_tokens(task_tokens)  # (B, task_len, 512)
             x = torch.cat([task_embed, x], dim=1)  # (B, task_len + 256, 512)
-        enc_hs = self.encoder(inputs_embeds=x)["last_hidden_state"]  # (B, task_len + 256, 512)
+
+        if self.encoder_type == 'musicfm':
+            enc_hs = self.encoder.get_latent(x, layer_ix=12)
+        else:
+            enc_hs = self.encoder(inputs_embeds=x)["last_hidden_state"]  # (B, task_len + 256, 512)
+
         enc_hs = self.pre_decoder(enc_hs)  # (B, task_len + 256, 512)
 
         # Cached-autoregressive decoding with task token (can be None) as prefix
@@ -622,10 +674,10 @@ class YourMT3(pl.LightningModule):
         # audio_segments, notes_dict, note_token_array, task_token_array = batch
         audio_segments, notes_dict, note_token_array = batch
         task_token_array = None
-
+        input_frames = self.input_frames
         # Loop through the tensor in chunks of bsz (=subbsz actually)
         n_items = audio_segments.shape[0]
-        start_secs_file = [32767 * i / 16000 for i in range(n_items)]
+        start_secs_file = [self.input_frames * i / 16000 for i in range(n_items)]
         with Timer() as t:
             pred_token_array_file, loss = self.inference_file(bsz, audio_segments, note_token_array, task_token_array)
             """
@@ -720,7 +772,7 @@ class YourMT3(pl.LightningModule):
 
         # Loop through the tensor in chunks of bsz (=subbsz actually)
         n_items = audio_segments.shape[0]
-        start_secs_file = [32767 * i / 16000 for i in range(n_items)]
+        start_secs_file = [self.input_frames * i / 16000 for i in range(n_items)]
 
         if self.test_pitch_shift_layer is not None and self.hparams.write_output_dir is not None:
             pred_token_array_file, loss, x_ps = self.inference_file(bsz, audio_segments, None, None)
@@ -857,114 +909,4 @@ class YourMT3(pl.LightningModule):
             test_metrics.bulk_reset()
         # self.log_dict(self.test_metrics_macro.bulk_compute(), sync_dist=True)
         # self.test_metrics_macro.bulk_reset()
-
-
-def test_case_forward_mt3():
-    import torch
-    from config.config import audio_cfg, model_cfg, shared_cfg
-    from model.ymt3 import YourMT3
-    model = YourMT3()
-    model.eval()
-    x = torch.randn(2, 1, 32767)
-    labels = torch.randint(0, 596, (2, 1, 1024), requires_grad=False)  # (B, C=1, T)
-    task_tokens = torch.LongTensor([])
-    output = model.forward(x, labels, task_tokens)
-    logits, loss = output['logits'], output['loss']
-    assert logits.shape == (2, 1024, 596)  # (B, N, vocab_size)
-
-
-def test_case_inference_mt3():
-    import torch
-    from config.config import audio_cfg, model_cfg, shared_cfg
-    from model.ymt3 import YourMT3
-    model_cfg["num_max_positions"] = 1024 + 3 + 1
-    model = YourMT3(model_cfg=model_cfg)
-    model.eval()
-    x = torch.randn(2, 1, 32767)
-    task_tokens = torch.randint(0, 596, (2, 3), requires_grad=False)
-    pred_ids = model.inference(x, task_tokens, max_token_length=10)  # (2, 3, 9) (B, C, L-task_len)
-    # TODO: need to check the length of pred_ids when task_tokens is not None
-
-
-def test_case_forward_enc_perceiver_tf_dec_t5():
-    import torch
-    from model.ymt3 import YourMT3
-    from config.config import audio_cfg, model_cfg, shared_cfg
-    model_cfg["encoder_type"] = "perceiver-tf"
-    audio_cfg["codec"] = "spec"
-    audio_cfg["hop_length"] = 300
-
-    model = YourMT3(audio_cfg=audio_cfg, model_cfg=model_cfg)
-    model.eval()
-
-    x = torch.randn(2, 1, 32767)
-    labels = torch.randint(0, 596, (2, 1, 1024), requires_grad=False)
-
-    # forward
-    output = model.forward(x, labels)
-    logits, loss = output['logits'], output['loss']  # logits: (2, 1024, 596) (B, N, vocab_size)
-
-    # inference
-    pred_ids = model.inference(x, None, max_token_length=3)  # (2, 1, 3) (B, C, L)
-
-
-def test_case_forward_enc_conformer_dec_t5():
-    import torch
-    from model.ymt3 import YourMT3
-    from config.config import audio_cfg, model_cfg, shared_cfg
-    model_cfg["encoder_type"] = "conformer"
-    audio_cfg["codec"] = "melspec"
-    audio_cfg["hop_length"] = 128
-    model = YourMT3(audio_cfg=audio_cfg, model_cfg=model_cfg)
-    model.eval()
-
-    x = torch.randn(2, 1, 32767)
-    labels = torch.randint(0, 596, (2, 1024), requires_grad=False)
-
-    # forward
-    output = model.forward(x, labels)
-    logits, loss = output['logits'], output['loss']  # logits: (2, 1024, 596) (B, N, vocab_size)
-
-    # inference
-    pred_ids = model.inference(x, None, 20)  # (2, 1, 20) (B, C, L)
-
-
-def test_case_enc_perceiver_tf_dec_multi_t5():
-    import torch
-    from model.ymt3 import YourMT3
-    from config.config import audio_cfg, model_cfg, shared_cfg
-    model_cfg["encoder_type"] = "perceiver-tf"
-    model_cfg["decoder_type"] = "multi-t5"
-    model_cfg["encoder"]["perceiver-tf"]["attention_to_channel"] = True
-    model_cfg["encoder"]["perceiver-tf"]["num_latents"] = 26
-    audio_cfg["codec"] = "spec"
-    audio_cfg["hop_length"] = 300
-    model = YourMT3(audio_cfg=audio_cfg, model_cfg=model_cfg)
-    model.eval()
-
-    x = torch.randn(2, 1, 32767)
-    labels = torch.randint(0, 596, (2, 13, 200), requires_grad=False)  # (B, C, T)
-
-    # x = model.spectrogram(x)
-    # x = model.pre_encoder(x)  # (2, 110, 128, 128) (B, T, C, D)
-    # enc_hs = model.encoder(inputs_embeds=x)["last_hidden_state"]  # (2, 110, 128, 128) (B, T, C, D)
-    # enc_hs = model.pre_decoder(enc_hs)  # (2, 13, 110, 512) (B, C, T, D)
-
-    # dec_input_ids = model.shift_right_fn(labels)  # (2, 13, 200) (B, C, T)
-    # dec_inputs_embeds = model.embed_tokens(dec_input_ids)  # (2, 13, 200, 512) (B, C, T, D)
-    # dec_hs, _ = model.decoder(
-    #     inputs_embeds=dec_inputs_embeds, encoder_hidden_states=enc_hs, return_dict=False)
-    # logits = model.lm_head(dec_hs)  # (2, 13, 200, 596) (B, C, T, vocab_size)
-
-    # forward
-    x = torch.randn(2, 1, 32767)
-    labels = torch.randint(0, 596, (2, 13, 200), requires_grad=False)  # (B, C, T)
-    output = model.forward(x, labels)
-    logits, loss = output['logits'], output['loss']  # (2, 13, 200, 596) (B, C, T, vocab_size)
-
-    # inference
-    model.max_total_token_length = 123  # to save time..
-    pred_ids = model.inference(x, None)  # (2, 13, 123) (B, C, L)
-
-
-test_case_forward_enc_conformer_dec_t5()
+    

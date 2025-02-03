@@ -20,7 +20,7 @@ audio_cfg = {
     "n_mels": 512,  # only for melspec
     "f_min": 50.0,
     "f_max": 8000.0,
-} # TODO: currently dataloader is not updated by "input_frames"
+} 
 
 """
 model_cfg:
@@ -39,7 +39,7 @@ model_cfg = {
         "conformer": {"t5": None,},
     },
     "conv_out_channels": 128, # number of filters for 'conv' pre_encoder. Otherwise ignored.
-    "t5_basename": "google/t5-v1_1-small",
+    "t5_basename": "google/t5-v1_1-small", 
     "pretrained": False, # bool, if True, load pretrained weights from t5_basename. Mismatched layers are ignored.
     "use_task_conditional_encoder": True, # True by default, but default task is None. So not activated by default. 
     "use_task_conditional_decoder": True, # True by default, but default task is None. So not activated by default.  
