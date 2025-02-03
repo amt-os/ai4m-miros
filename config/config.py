@@ -20,7 +20,7 @@ audio_cfg = {
     "n_mels": 512,  # only for melspec
     "f_min": 50.0,
     "f_max": 8000.0,
-} # TODO: currently dataloader is not updated by "input_frames"
+} 
 
 """
 model_cfg:
@@ -28,8 +28,8 @@ model_cfg:
 - 'train.py' arguments can override these defaults.
 """
 model_cfg = {
-    "encoder_type": "t5",  # {"t5", "perceiver-tf", "conformer", "musicfm"}
-    "decoder_type": "t5", # {"t5", "multi-t5"}
+    "encoder_type": "t5",  # {"t5", "perceiver-tf", "conformer", "musicfm", "flash_t5"}
+    "decoder_type": "t5", # {"t5", "flash_t5," "multi-t5"}
     "pre_encoder_type": "default",  # {None, "default", "conv", "conv1d", "conv2d_avpt"} by default, t5:None, perceiver:conv.
     "pre_encoder_type_default": {"t5": None, "perceiver-tf": "conv", "conformer": None,  "musicfm": None},
     "pre_decoder_type": "default", # {None, 'linear', 'conv1', 'mlp', 'group_linear'} see model/projection_layer.py
@@ -40,7 +40,7 @@ model_cfg = {
         "musicfm": {"t5": None,},
     },
     "conv_out_channels": 128, # number of filters for 'conv' pre_encoder. Otherwise ignored.
-    "t5_basename": "google/t5-v1_1-small",
+    "t5_basename": "google/t5-v1_1-small", 
     "pretrained": False, # bool, if True, load pretrained weights from t5_basename. Mismatched layers are ignored.
     "use_task_conditional_encoder": True, # True by default, but default task is None. So not activated by default. 
     "use_task_conditional_decoder": True, # True by default, but default task is None. So not activated by default.  
@@ -104,7 +104,7 @@ model_cfg = {
     },
     "decoder": {
         "t5": {
-            "d_model": 1024, # Hidden size of T5 encoder. If encoder has lower dim, it is projected to this dim for enc-dec cross att.
+            "d_model": 512, # Hidden size of T5 encoder. If encoder has lower dim, it is projected to this dim for enc-dec cross att.
             "num_heads": 6,
             "num_layers": 8,
             "dropout_rate": 0.05,
@@ -125,7 +125,7 @@ model_cfg = {
     },
     "feat_length": "auto", # Input audio feature length for encoder. Automatically inferred by audio_cfg.
         # mt3: 256 time steps
-    "event_length": 2048,  # max length of event tokens excluding task tokens <-- 128 for multi-t5
+    "event_length": 1024,  # max length of event tokens excluding task tokens <-- 128 for multi-t5
     "init_factor": 1.0, # initialization factor for embedding layers
 }
 

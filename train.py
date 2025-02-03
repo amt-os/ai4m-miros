@@ -175,6 +175,7 @@ def main():
         checkpoint = torch.load(dir_info["last_ckpt_path"])
         state_dict = checkpoint['state_dict']
         model.load_state_dict(state_dict, strict=False)
+        print("Succesfully loaded Checkpoint")
         trainer.fit(model, datamodule=dm)
     else:
         trainer.fit(model, ckpt_path=dir_info["last_ckpt_path"], datamodule=dm)

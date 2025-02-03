@@ -36,7 +36,7 @@ task_cfg = {
         "name": "musicfm_full_plus",
         "train_program_vocab": program_vocab_presets["mt3_full_plus"],
         "train_drum_vocab": drum_vocab_presets["gm"],
-        "max_note_token_length": 8192,
+        "max_note_token_length": 2048,
     },
     "gm_ext_plus": { # 13 classes + singing + chorus (except drums) 
         "name": "gm_ext_plus",
