@@ -32,12 +32,6 @@ task_cfg = {
         "train_program_vocab": program_vocab_presets["mt3_full_plus"],
         "train_drum_vocab": drum_vocab_presets["gm"],
     },
-    "musicfm_full_plus": { # 34 classes (except drums) as in MT3 paper + singing + drum class
-        "name": "musicfm_full_plus",
-        "train_program_vocab": program_vocab_presets["mt3_full_plus"],
-        "train_drum_vocab": drum_vocab_presets["gm"],
-        "max_note_token_length": 2048,
-    },
     "gm_ext_plus": { # 13 classes + singing + chorus (except drums) 
         "name": "gm_ext_plus",
         "train_program_vocab": program_vocab_presets["gm_ext_plus"],
@@ -105,6 +99,15 @@ task_cfg = {
         "program2channel_vocab_source": program_vocab_presets["gm_plus"],
         "num_decoding_channels": 13,
         "max_note_token_length_per_ch": 256, # multi-channel decoding exclusive parameter
+        "mask_loss_strategy": None, # multi-channel decoding exclusive parameter
+    },
+    "mc13_full_plus_600": { # multi-channel decoding task of {34 classes + drums + singing & chorus} mapped to 13 channels
+        "name": "mc13_full_plus_600",
+        "train_program_vocab": program_vocab_presets["mt3_full_plus"],
+        "train_drum_vocab": drum_vocab_presets["gm"],
+        "program2channel_vocab_source": program_vocab_presets["gm_plus"],
+        "num_decoding_channels": 13,
+        "max_note_token_length_per_ch": 600, # multi-channel decoding exclusive parameter
         "mask_loss_strategy": None, # multi-channel decoding exclusive parameter
     },
     "exc_v1": {

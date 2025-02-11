@@ -27,7 +27,11 @@ from torch.nn import functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from transformers.activations import ACT2FN
-from transformers.deepspeed import is_deepspeed_zero3_enabled
+try:
+    from transformers.deepspeed import is_deepspeed_zero3_enabled ## this is deprecated in latest transformers
+except:
+    from transformers.integrations.deepspeed import is_deepspeed_zero3_enabled
+
 from transformers.modeling_outputs import (
     BaseModelOutput,
     CausalLMOutput,

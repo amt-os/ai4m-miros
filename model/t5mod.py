@@ -627,7 +627,8 @@ class MultiChannelT5Decoder(T5PreTrainedModel):
         """
         if isinstance(encoder_hidden_states, BaseModelOutput):
             encoder_hidden_states = encoder_hidden_states.last_hidden_state
-
+        #print('shape inputs embed', inputs_embeds.shape)
+        # print('encoder inputs embed', encoder_hidden_states.shape)
         # Reshape input_embeds and encoder_hidden_states
         b, k, t, d = inputs_embeds.size()
         inputs_embeds = rearrange(inputs_embeds, 'b k t d -> (b k) t d')

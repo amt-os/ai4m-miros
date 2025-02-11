@@ -99,7 +99,8 @@ model_cfg = {
         "musicfm": { 
             "is_flash": True, 
             "stat_path": os.path.join('/share/prj-amt/amt/src/model/', "musicfm", "data", "msd_stats.json"), 
-            "model_path": os.path.join('/share/prj-amt/amt/src/model/', "musicfm", "data", "pretrained_msd.pt"),}
+            "model_path": os.path.join('/share/prj-amt/amt/src/model/', "musicfm", "data", "pretrained_msd.pt"),
+            "freeze": False}
 
     },
     "decoder": {
@@ -121,6 +122,22 @@ model_cfg = {
             "ff_widening_factor": 2, # wideening factor for MLP/MoE layers. Default is 2 in T5.
             "ff_layer_type": "t5_gmlp", # {'t5_gmlp', 'moe', 'mlp', 'gmlp'}. 'moe' for mixture of experts, 'mlp' for standard transformer dense layer, 'gmlp' for simple gated MLP.
             "num_channels": 13,
+        },
+        "mllama": {
+            "vocab_size": "auto",
+            "d_model": 1024,
+            "hidden_act": "silu",
+            "num_hidden_layers": 12,
+            "num_attention_heads": 16,
+            "num_key_value_heads": 2,
+            "intermediate_size": 4096,
+            "rope_scaling": {"rope_type": "default"},
+            "num_max_positions": "auto",
+            "cross_attention_layers": [1,3,5,7,9,11,13],
+            "dropout": 0.05,
+            "bos_token_id": 0,
+            "pad_token_id": 0,
+            "eos_token_id": 1,
         },
     },
     "feat_length": "auto", # Input audio feature length for encoder. Automatically inferred by audio_cfg.

@@ -190,7 +190,7 @@ def get_optimizer(models_dict: nn.ModuleDict,
         if base_lr is None:
             encoder_lr = base_lr
         else:
-            encoder_lr = base_lr * 0.1
+            encoder_lr = base_lr * 0.01
     else:
         encoder_lr = base_lr
 

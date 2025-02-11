@@ -22,8 +22,12 @@ import wandb
 from einops import rearrange
 
 from model.musicfm.model.musicfm_25hz import MusicFM25Hz
-from model.musicfm.model.utils import get_feat_length, TemporalUpsample
+from model.musicfm.model.utils import get_feat_length, TemporalUpsample, StemSeparator, _shift_right
 from transformers import T5Config
+try:
+     from transformers import MllamaConfig, MllamaTextModel
+except:
+    pass
 from model.t5mod import T5EncoderYMT3, T5DecoderYMT3, MultiChannelT5Decoder
 from model.t5mod_helper import task_cond_dec_generate
 from model.perceiver_mod import PerceiverTFEncoder
@@ -119,9 +123,9 @@ class YourMT3(pl.LightningModule):
 
         # Select Encoder type, Model-specific Config
         assert model_cfg["encoder_type"] in ["t5", "perceiver-tf", "conformer", "musicfm"]
-        assert model_cfg["decoder_type"] in ["t5", "multi-t5"]
-        self.encoder_type = model_cfg["encoder_type"]  # {"t5", "perceiver-tf", "conformer"}
-        self.decoder_type = model_cfg["decoder_type"]  # {"t5", "multi-t5"}
+        assert model_cfg["decoder_type"] in ["t5", "multi-t5", "mllama"]
+        self.encoder_type = model_cfg["encoder_type"]  # {"t5", "perceiver-tf", "conformer", "musicfm"}
+        self.decoder_type = model_cfg["decoder_type"]  # {"t5", "multi-t5, "mllama"}
         encoder_config = model_cfg["encoder"][self.encoder_type]  # mutable
         decoder_config = model_cfg["decoder"][self.decoder_type]  # mutable
 
@@ -216,9 +220,10 @@ class YourMT3(pl.LightningModule):
             self.encoder_output_shape = encoder_output_shape
             self.decoder_input_shape = decoder_input_shape
             self.pre_decoder.append(proj_layer)
-        elif self.encoder_type == "musicfm" and self.decoder_type == "t5":
-            proj_layer = TemporalUpsample(input_dim = 1024, output_dim = 512)
-            self.pre_decoder.append(proj_layer)
+        elif self.encoder_type == "musicfm" and self.decoder_type in ["t5", "mllama"]:
+            decoder_input_dim = decoder_config["d_model"]
+            upsamp_layer = TemporalUpsample(input_dim = 1024, output_dim = decoder_input_dim)
+            self.pre_decoder.append(upsamp_layer)
         elif self.encoder_type in ["t5", "conformer"] and self.decoder_type == "t5":
             pass
         elif self.encoder_type == "perceiver-tf" and self.decoder_type == "multi-t5":
@@ -230,6 +235,13 @@ class YourMT3(pl.LightningModule):
                                                             output_shape=decoder_input_shape,
                                                             proj_type=self.pre_decoder_type)
             self.pre_decoder.append(proj_layer)
+        elif self.encoder_type == "musicfm" and self.decoder_type == 'multi-t5':
+            decoder_channels = decoder_config["num_channels"]
+            decoder_input_dim = decoder_config["d_model"]
+            stemify = StemSeparator(K = decoder_channels)
+            self.pre_decoder.append(stemify)
+            upsamp_layer = TemporalUpsample(input_dim = 1024, output_dim = decoder_input_dim)
+            self.pre_decoder.append(upsamp_layer)
         else:
             raise NotImplementedError(
                 f"Encoder type {self.encoder_type} and decoder type {self.decoder_type} is not implemented yet.")
@@ -311,19 +323,32 @@ class YourMT3(pl.LightningModule):
 
         elif self.encoder_type == 'musicfm':
             if self.model_cfg["encoder"]["musicfm"]["is_flash"]: ## need to set bf16 or f16 for flash attention -- check to do manually if trainig fails
-                self.encoder = MusicFM25Hz( is_flash = True, 
-                                        stat_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "msd_stats.json"), 
-                                        model_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "pretrained_msd.pt"))#.to(torch.bfloat16)
-                #print("Succesful flash musicfm")
-            else:
-                self.encoder = MusicFM25Hz( is_flash = False, 
+                self.encoder = MusicFM25Hz(is_flash = True, 
                                         stat_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "msd_stats.json"), 
                                         model_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "pretrained_msd.pt"))
-
+            else:
+                self.encoder = MusicFM25Hz(is_flash = False, 
+                                        stat_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "msd_stats.json"), 
+                                        model_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "pretrained_msd.pt"))
+            if self.model_cfg["encoder"]["musicfm"]["freeze"]:
+                self.encoder.train(False)
         if self.decoder_type == "t5":
             self.decoder = T5DecoderYMT3(self.model_cfg["decoder"]["t5"], t5_config)
         elif self.decoder_type == "multi-t5":
             self.decoder = MultiChannelT5Decoder(self.model_cfg["decoder"]["multi-t5"], t5_config)
+        elif self.decoder_type == "mllama":
+            mllama_config = MllamaConfig().text_config
+            my_config = self.model_cfg["decoder"]["mllama"]
+            my_config["hidden_size"] = my_config["d_model"]
+            my_config["max_position_embeddings"] = my_config["num_max_positions"]
+
+            del my_config["num_max_positions"] 
+            #del my_config["d_model"]
+
+            mllama_config.update(my_config)
+            self.decoder =  MllamaTextModel(mllama_config)
+            import types
+            self.decoder._shift_right = types.MethodType(_shift_right, self.decoder)
 
         # `shift_right` function for decoding
         self.shift_right_fn = self.decoder._shift_right
@@ -467,7 +492,7 @@ class YourMT3(pl.LightningModule):
         else:
             enc_hs = self.encoder(inputs_embeds=x)["last_hidden_state"]  # (B, T', D)
         enc_hs = self.pre_decoder(enc_hs)  # (B, T', D) or (B, K, T, D)
-        #print('Shape after Encoder:', enc_hs.shape)
+        # print('Shape after Encoder:', enc_hs.shape) #correct 4
 
         # if task_tokens is not None and task_tokens.numel() > 0 and self.use_task_cond_decoder is True:
         #     # append task token to decoder input and output label
@@ -479,10 +504,14 @@ class YourMT3(pl.LightningModule):
             labels = labels.squeeze(1)  # (B, N)
 
         dec_input_ids = self.shift_right_fn(labels)  # t5:(B, N), multi-t5:(B, C, N)
-        ## if Mllama we do set_input_embedding = self.embed_tokens
+        ## if Mllama we set_input_embedding = self.embed_tokens
         dec_inputs_embeds = self.embed_tokens(dec_input_ids)  # t5:(B, N, D), multi-t5:(B, C, N, D)
-        
-        dec_hs, _ = self.decoder(inputs_embeds=dec_inputs_embeds, encoder_hidden_states=enc_hs, return_dict=False)
+
+        if self.decoder_type == "mllama":
+            outputs = self.decoder(inputs_embeds=dec_inputs_embeds, cross_attention_states=enc_hs, return_dict=False)
+            dec_hs = outputs[0]
+        else:
+            dec_hs, _ = self.decoder(inputs_embeds=dec_inputs_embeds, encoder_hidden_states=enc_hs, return_dict=False)
 
         #print('shape after dec', dec_hs.shape)
 

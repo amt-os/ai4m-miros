@@ -11,12 +11,16 @@
 import torch
 from torch import nn
 from model.t5mod import T5DecoderYMT3, MultiChannelT5Decoder
+try:
+     from transformers import MllamaConfig, MllamaTextModel
+except:
+    pass
 from typing import Optional, Callable, Union, Literal
 
 
 @torch.no_grad()
 def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
-                           decoder_type: Literal["t5", "multi-t5"],
+                           decoder_type: Literal["t5", "multi-t5", "mllama"],
                            embed_tokens: nn.Embedding,
                            lm_head: nn.Module,
                            encoder_hidden_states: torch.FloatTensor,
@@ -55,7 +59,7 @@ def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
     device = encoder_hidden_states.device
 
     # Prepare dec_input_shape: (B, 1) or (B, C, 1)
-    if decoder_type == "t5":
+    if decoder_type in ["t5", "mllama"]:
         dec_input_shape = (bsz, 1)
     elif decoder_type == "multi-t5":
         dec_input_shape = (bsz, decoder.num_channels, 1)
@@ -79,9 +83,14 @@ def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
     - past_key_values: Tuple of length M for M layers of decoder
     - pred_ids: (B, prefix_len) where N is the length of prefix_ids 
     """
-    dec_hs, past_key_values = decoder(inputs_embeds=dec_inputs_embeds,
-                                      encoder_hidden_states=encoder_hidden_states,
-                                      return_dict=False)
+    if decoder_type == "mllama":
+        outputs = decoder(inputs_embeds=dec_inputs_embeds, cross_attention_states=encoder_hidden_states, return_dict=False)
+        dec_hs = outputs[0]
+        past_key_values = outputs[1]
+    else:
+        dec_hs, past_key_values = decoder(inputs_embeds=dec_inputs_embeds,
+                                        encoder_hidden_states=encoder_hidden_states,
+                                        return_dict=False)
     logits = lm_head(dec_hs)  # (b, T=1, vocab_size) or (b, C, T=1, vocab_size)
     pred_ids = logits.argmax(-1)  # (B, prefix_len + 1) or (B, C, prefix_len + 1)
 
@@ -89,7 +98,7 @@ def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
     unfinished_sequences = torch.ones(dec_input_shape, dtype=torch.long, device=device)
 
     # Fast generation with past_key_values for the rest of the sequence
-    if decoder_type == "t5":
+    if decoder_type in ["t5", "mllama"]:
         dec_input_ids = pred_ids[:, -1].unsqueeze(-1)  # (B, 1)
     elif decoder_type == "multi-t5":
         dec_input_ids = pred_ids[:, :, -1].unsqueeze(-1)  # (B, C, 1)
@@ -101,10 +110,17 @@ def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
 
         # when past_key_values is provided, we use only the last token as input_ids
         dec_inputs_embeds = embed_tokens(dec_input_ids)  # (B, 1, D) or (B, C, 1, D)
-        dec_hs, _past_key_values = decoder(inputs_embeds=dec_inputs_embeds,
-                                           encoder_hidden_states=encoder_hidden_states,
-                                           past_key_values=past_key_values,
-                                           return_dict=False)
+
+        if decoder_type == "mllama":
+            outputs = decoder(inputs_embeds=dec_inputs_embeds, past_key_values = past_key_values, cross_attention_states=encoder_hidden_states, return_dict=False)
+            dec_hs = outputs[0]
+            _past_key_values = outputs[1]
+
+        else:
+            dec_hs, _past_key_values = decoder(inputs_embeds=dec_inputs_embeds,
+                                            encoder_hidden_states=encoder_hidden_states,
+                                            past_key_values=past_key_values,
+                                            return_dict=False)
         logits = lm_head(dec_hs)  # (b, 1, vocab_size) or (b, K, 1, vocab_size)
         _pred_ids = logits.argmax(-1)  # (B, 1) or (B, K, 1)
 
