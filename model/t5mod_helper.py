@@ -106,13 +106,16 @@ def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
         if debug:
             past_key_values_length = past_key_values[0][0].shape[
                 2]  # past_key_values_length determines the positional embedding
-            print(f'i = {i}, past_key_values_length = {past_key_values_length}, pred_ids.shape = {pred_ids.shape}')
-
+            cache_bytes = get_cache_memory_usage(past_key_values)
+            debug_cache_details(past_key_values)
+            print(f'i = {i}, past_key_values_length = {past_key_values_length}, pred_ids.shape = {pred_ids.shape}, '
+              f'Cache memory usage: {cache_bytes / (1024 ** 3):.4f} GB')
         # when past_key_values is provided, we use only the last token as input_ids
         dec_inputs_embeds = embed_tokens(dec_input_ids)  # (B, 1, D) or (B, C, 1, D)
 
         if decoder_type == "mllama":
-            outputs = decoder(inputs_embeds=dec_inputs_embeds, past_key_values = past_key_values, cross_attention_states=encoder_hidden_states, return_dict=False)
+            #Mllama expects no cross_attention_states after the first iteration, or it will expand the cache on every step.
+            outputs = decoder(inputs_embeds=dec_inputs_embeds, past_key_values = past_key_values, cross_attention_states=None, return_dict=False)
             dec_hs = outputs[0]
             _past_key_values = outputs[1]
 
@@ -147,3 +150,17 @@ def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
                 break
 
     return pred_ids  # (B, L) or (B, C, L)
+
+
+def get_cache_memory_usage(past_key_values):
+    total_bytes = 0
+    for layer in past_key_values:
+        for tensor in layer:
+            total_bytes += tensor.numel() * tensor.element_size()
+    return total_bytes
+
+def debug_cache_details(past_key_values):
+    for layer_idx, layer in enumerate(past_key_values):
+        for tensor_idx, tensor in enumerate(layer):
+            print(f"Layer {layer_idx}, tensor {tensor_idx}: shape = {tensor.shape}, dtype = {tensor.dtype}, "
+                  f"element_size = {tensor.element_size()} bytes")

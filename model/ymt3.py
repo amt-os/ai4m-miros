@@ -22,10 +22,10 @@ import wandb
 from einops import rearrange
 
 from model.musicfm.model.musicfm_25hz import MusicFM25Hz
-from model.musicfm.model.utils import get_feat_length, TemporalUpsample, StemSeparator, _shift_right
+from model.musicfm.model.utils import get_feat_length, TemporalUpsample, StemSeparator
 from transformers import T5Config
 try:
-     from transformers import MllamaConfig, MllamaTextModel
+    from model.mllama_mod import MllamaTextConfig, MllamaDecoderYMT3
 except:
     pass
 from model.t5mod import T5EncoderYMT3, T5DecoderYMT3, MultiChannelT5Decoder
@@ -337,7 +337,7 @@ class YourMT3(pl.LightningModule):
         elif self.decoder_type == "multi-t5":
             self.decoder = MultiChannelT5Decoder(self.model_cfg["decoder"]["multi-t5"], t5_config)
         elif self.decoder_type == "mllama":
-            mllama_config = MllamaConfig().text_config
+            mllama_config = MllamaTextConfig()
             my_config = self.model_cfg["decoder"]["mllama"]
             my_config["hidden_size"] = my_config["d_model"]
             my_config["max_position_embeddings"] = my_config["num_max_positions"]
@@ -346,9 +346,7 @@ class YourMT3(pl.LightningModule):
             #del my_config["d_model"]
 
             mllama_config.update(my_config)
-            self.decoder =  MllamaTextModel(mllama_config)
-            import types
-            self.decoder._shift_right = types.MethodType(_shift_right, self.decoder)
+            self.decoder = MllamaDecoderYMT3(mllama_config)
 
         # `shift_right` function for decoding
         self.shift_right_fn = self.decoder._shift_right
@@ -553,7 +551,7 @@ class YourMT3(pl.LightningModule):
             x = self.spectrogram(x)  # mel-/spectrogram: (b, 256, 512) or (B, T, F)
             x = self.pre_encoder(x)  # projection to d_model: (B, 256, 512)
         # From spectrogram to pre-decoder is the same pipeline as in forward()
-
+        #print("task_tokens", task_tokens)
         if task_tokens is not None and task_tokens.numel() > 0 and self.use_task_cond_encoder is True:
             # append task embedding to encoder input
             task_embed = self.embed_tokens(task_tokens)  # (B, task_len, 512)

@@ -4,7 +4,7 @@ import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ..modules.flash_conformer import Wav2Vec2ConformerEncoderLayer, Wav2Vec2ConformerConfig
+from ..modules.flash_conformer import Wav2Vec2ConformerEncoderLayer, Wav2Vec2ConformerConfig, Wav2Vec2ConformerRotaryPositionalEmbedding
 
 class Stemifier(nn.Module):
     def __init__(self, num_iter=5):
@@ -17,10 +17,12 @@ class Stemifier(nn.Module):
         # Load a pretrained configuration.
         config = Wav2Vec2ConformerConfig.from_pretrained("facebook/wav2vec2-conformer-rope-large-960h-ft")
         config.is_causal = False
-        config.position_embeddings_type = None
+        config.position_embeddings_type = "rotary"
         # We create two encoder layers and will apply them repeatedly.
+        self.embed_positions = Wav2Vec2ConformerRotaryPositionalEmbedding(config)
         self.layer1 = Wav2Vec2ConformerEncoderLayer(config)
         self.layer2 = Wav2Vec2ConformerEncoderLayer(config)
+        self.layer_norm = nn.LayerNorm(config.hidden_size, eps=config.layer_norm_eps)
         self.num_iter = num_iter
 
     def forward(self, x):
@@ -32,13 +34,18 @@ class Stemifier(nn.Module):
         Returns:
             A tensor of shape (B, T, embed_dim) where the conditioning token has been removed.
         """
+
+        relative_position_embeddings = self.embed_positions(x)
+
         for _ in range(self.num_iter):
             # Each conformer layer returns a tuple: (hidden_states, attn_weights).
             # We only care about the updated hidden_states.
-            x, _ = self.layer1(x)
-            x, _ = self.layer2(x)
+            x, _ = self.layer1(x, relative_position_embeddings=relative_position_embeddings)
+            x, _ = self.layer2(x, relative_position_embeddings=relative_position_embeddings)
         # Remove the conditioning token (first time-step) so that the output length is T.
-        return x[:, 1:, :]
+        out = x[:, 1:, :]
+        out = self.layer_norm(out)
+        return out
         
 class StemSeparator(nn.Module):
     def __init__(self, K=13, embed_dim=1024):
@@ -90,7 +97,7 @@ class TemporalUpsample(nn.Module):
     def __init__(self, 
                  input_dim=1024, 
                  output_dim=1024,
-                 upsample_factor = 2):
+                 upsample_factor = 4):
         super(TemporalUpsample, self).__init__()
         
         # First upsampling:
@@ -105,17 +112,18 @@ class TemporalUpsample(nn.Module):
             padding=1,
             output_padding=1
         )
-        # Second upsampling:
-        # 2T -> 4T with kernel_size=3
-        # Again, padding=1, output_padding=1 ensures a 2x expansion.
-        self.upsample2 = nn.ConvTranspose1d(
-            in_channels=output_dim,
-            out_channels=output_dim,
-            kernel_size=3,
-            stride=2,
-            padding=1,
-            output_padding=1
-        )
+
+        if self.upsample_factor == 4:
+            # Second upsampling:
+            # 2T -> 4T with kernel_size=3
+            self.upsample2 = nn.ConvTranspose1d(
+                in_channels=output_dim,
+                out_channels=output_dim,
+                kernel_size=3,
+                stride=2,
+                padding=1,
+                output_padding=1
+            )
 
     def forward(self, x):
         """
@@ -132,11 +140,11 @@ class TemporalUpsample(nn.Module):
         x = x.transpose(1, 2)  # [B, input_dim, T]
 
         # 1st upsampling: T -> 2T
-        x = self.upsample1(x)  # [B, hidden_dim, 2T]
+        x = self.upsample1(x)  # [B, output_dim, 2T]
 
         if self.upsample_factor == 4:
             # 2nd upsampling: 2T -> 4T
-            x += self.upsample2(x)  # [B, output_dim, 4T]
+            x = self.upsample2(x)  # [B, output_dim, 4T]
 
         # Switch back to [B, 4T, output_dim]
         x = x.transpose(1, 2)
@@ -152,7 +160,7 @@ class TemporalUpsample(nn.Module):
 # expanded_output = temporal_expansion(decoder_output)  # Shape: [16, 20, 512]
 # print(expanded_output.shape)
 
-def get_feat_length(input_frames, upsampling_factor = 2):
+def get_feat_length(input_frames, upsampling_factor = 4):
     def normal_round(n):
         if n - math.floor(n) < 0.5:
             return math.floor(n)
@@ -167,23 +175,3 @@ def get_feat_length(input_frames, upsampling_factor = 2):
     final_seq_len = normal_round(spec_frames / 4) * upsampling_factor
 
     return final_seq_len 
-
-
-def _shift_right(self, input_ids):
-    decoder_start_token_id = 0
-    pad_token_id = 0
-
-    if decoder_start_token_id is None:
-        raise ValueError(
-            "self.model.config.decoder_start_token_id has to be defined. In T5 it is usually set to the pad_token_id. "
-            "See T5 docs for more information."
-        )
-    shifted_input_ids = input_ids.new_zeros(input_ids.shape)
-    shifted_input_ids[..., 1:] = input_ids[..., :-1].clone()
-    shifted_input_ids[..., 0] = decoder_start_token_id
-
-    if pad_token_id is None:
-        raise ValueError("self.model.config.pad_token_id has to be defined.")
-    shifted_input_ids.masked_fill_(shifted_input_ids == -100, pad_token_id)
-
-    return shifted_input_ids
