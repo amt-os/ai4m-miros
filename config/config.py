@@ -115,7 +115,7 @@ model_cfg = {
         },
         "multi-t5": {
             "d_model": 512, # Hidden size of T5 encoder. Recommended: {256 or 512}
-            "num_heads": 6,
+            "num_heads": 8, # 6 originally
             "num_layers": 8,
             "dropout_rate": 0.05,
             "position_encoding_type": "sinusoidal", # {'sinusoidal', 'trainable'}.
@@ -125,18 +125,21 @@ model_cfg = {
         },
         "mllama": {
             "vocab_size": "auto",
-            "d_model": 1024,
-            "hidden_act": "silu",
+            "d_model": 512,#1024
+            "hidden_act": "gelu_new", #silu
             "num_hidden_layers": 8,
-            "num_attention_heads": 16,
-            "num_key_value_heads": 4,
-            "intermediate_size": 4096,
+            "num_attention_heads": 8,#16,
+            "num_key_value_heads": 8, #4,
+            "intermediate_size": 1024, # 4096,
             "rope_scaling": {"rope_type": "default"},
             "num_max_positions": "auto",
             "dropout": 0.05,
             "bos_token_id": 0,
             "pad_token_id": 0,
             "eos_token_id": 1,
+            "ff_layer_type": "gmlp", # mlp for regular mllama gmlp, moe for mixture of experts
+            "moe_num_experts": 4, # number of experts in MoE layer. Default is 4. Disabled if ff_layer_type is not 'moe'.
+            "moe_topk": 2, # top-k routing in MoE layer. Default is 2. Disabled if ff_layer_type is not 'moe'.
         },
     },
     "feat_length": "auto", # Input audio feature length for encoder. Automatically inferred by audio_cfg.
@@ -218,7 +221,7 @@ T5_BASE_CFG = {
         "architectures": ["T5ForConditionalGeneration"],
         "d_ff":
             1024,  # size of the intermediate feed forward layer in each T5Block. Can be overwrten by ff_widening_factor in model_cfg.
-        "d_kv": 64,  # d_kv has to be equal to d_model // num_heads.
+        "d_kv": 64,  # d_kv has to be equal to d_model // num_heads. ### go back to 64 later!
         # "d_model": 512,  # encoder hiddnen size, defined by model_cfg
         "decoder_start_token_id": 0,
         "dense_act_fn": "gelu_new",
@@ -243,7 +246,7 @@ T5_BASE_CFG = {
     "google/t5-efficient-small": {
         "architectures": ["T5ForConditionalGeneration"],
         "d_ff": 2048,
-        "d_kv": 64,
+        "d_kv": 64,### go back to 64 later!
         "d_model": 512,
         "decoder_start_token_id": 0,
         "dropout_rate": 0.1,

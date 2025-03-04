@@ -247,9 +247,9 @@ class YourMT3(pl.LightningModule):
                 f"Encoder type {self.encoder_type} and decoder type {self.decoder_type} is not implemented yet.")
 
         # Positional Encoding, Vocab, etc.
-        if self.encoder_type in ["t5", "conformer", "musicfm"]:
+        if self.encoder_type in ["t5", "conformer"]:
             encoder_config["num_max_positions"] = decoder_config["num_max_positions"] = model_cfg["num_max_positions"]
-        else:  # perceiver-tf uses separate positional encoding
+        else:  # perceiver-tf and musicfm use separate positional encoding
             encoder_config["num_max_positions"] = model_cfg["feat_length"]
             decoder_config["num_max_positions"] = model_cfg["num_max_positions"]
         encoder_config["vocab_size"] = decoder_config["vocab_size"] = model_cfg["vocab_size"]
@@ -342,8 +342,8 @@ class YourMT3(pl.LightningModule):
             my_config["hidden_size"] = my_config["d_model"]
             my_config["max_position_embeddings"] = my_config["num_max_positions"]
 
+            print("Mllama max_position_embeddings", my_config["max_position_embeddings"])
             del my_config["num_max_positions"] 
-            #del my_config["d_model"]
 
             mllama_config.update(my_config)
             self.decoder = MllamaDecoderYMT3(mllama_config)
@@ -502,7 +502,7 @@ class YourMT3(pl.LightningModule):
             labels = labels.squeeze(1)  # (B, N)
 
         dec_input_ids = self.shift_right_fn(labels)  # t5:(B, N), multi-t5:(B, C, N)
-        ## if Mllama we set_input_embedding = self.embed_tokens
+        
         dec_inputs_embeds = self.embed_tokens(dec_input_ids)  # t5:(B, N, D), multi-t5:(B, C, N, D)
 
         if self.decoder_type == "mllama":
