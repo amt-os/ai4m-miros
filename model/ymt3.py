@@ -310,7 +310,6 @@ class YourMT3(pl.LightningModule):
             self.encoder = ConformerYMT3Encoder(conformer_config)
 
         elif self.encoder_type == 'musicfm':
-            
             base_dir = os.path.dirname(os.path.abspath(__file__))
             stat_path = os.path.join(base_dir, "musicfm", "data", "msd_stats.json")
             model_path = os.path.join(base_dir, "musicfm", "data", "pretrained_msd.pt")
