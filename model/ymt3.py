@@ -310,15 +310,19 @@ class YourMT3(pl.LightningModule):
             self.encoder = ConformerYMT3Encoder(conformer_config)
 
         elif self.encoder_type == 'musicfm':
+            
+            base_dir = os.path.dirname(os.path.abspath(__file__))
+            stat_path = os.path.join(base_dir, "musicfm", "data", "msd_stats.json")
+            model_path = os.path.join(base_dir, "musicfm", "data", "pretrained_msd.pt")
+            
             if self.model_cfg["encoder"]["musicfm"]["is_flash"]: ## need to set bf16 or f16 for flash attention -- check to do manually if trainig fails
-                self.encoder = MusicFM25Hz( is_flash = True, 
-                                        stat_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "msd_stats.json"), 
-                                        model_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "pretrained_msd.pt"))#.to(torch.bfloat16)
-                #print("Succesful flash musicfm")
+                self.encoder = MusicFM25Hz(is_flash = True, 
+                                        stat_path = stat_path, 
+                                        model_path = model_path)
             else:
-                self.encoder = MusicFM25Hz( is_flash = False, 
-                                        stat_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "msd_stats.json"), 
-                                        model_path = os.path.join('/share/prj-amt/amt/src_nando/model/', "musicfm", "data", "pretrained_msd.pt"))
+                self.encoder = MusicFM25Hz(is_flash = False, 
+                                        stat_path = stat_path, 
+                                        model_path = model_path)
 
         if self.decoder_type == "t5":
             self.decoder = T5DecoderYMT3(self.model_cfg["decoder"]["t5"], t5_config)
