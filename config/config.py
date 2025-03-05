@@ -98,8 +98,8 @@ model_cfg = {
         },
         "musicfm": { 
             "is_flash": True, 
-            "stat_path": os.path.join('/share/prj-amt/amt/src/model/', "musicfm", "data", "msd_stats.json"), 
-            "model_path": os.path.join('/share/prj-amt/amt/src/model/', "musicfm", "data", "pretrained_msd.pt"),}
+            "stat_path": os.path.join("musicfm", "data", "msd_stats.json"), 
+            "model_path": os.path.join("musicfm", "data", "pretrained_msd.pt")}
 
     },
     "decoder": {
