@@ -106,7 +106,7 @@ model_cfg = {
     "decoder": {
         "t5": {
             "d_model": 512, # Hidden size of T5 encoder. If encoder has lower dim, it is projected to this dim for enc-dec cross att.
-            "num_heads": 6,
+            "num_heads": 8,
             "num_layers": 8,
             "dropout_rate": 0.05,
             "position_encoding_type": "sinusoidal", # {'sinusoidal', 'trainable'}.
@@ -122,24 +122,6 @@ model_cfg = {
             "ff_widening_factor": 2, # wideening factor for MLP/MoE layers. Default is 2 in T5.
             "ff_layer_type": "t5_gmlp", # {'t5_gmlp', 'moe', 'mlp', 'gmlp'}. 'moe' for mixture of experts, 'mlp' for standard transformer dense layer, 'gmlp' for simple gated MLP.
             "num_channels": 13,
-        },
-        "mllama": {
-            "vocab_size": "auto",
-            "d_model": 512,#1024
-            "hidden_act": "gelu_new", #silu
-            "num_hidden_layers": 8,
-            "num_attention_heads": 8,#16,
-            "num_key_value_heads": 8, #4,
-            "intermediate_size": 1024, # 4096,
-            "rope_scaling": {"rope_type": "default"},
-            "num_max_positions": "auto",
-            "dropout": 0.05,
-            "bos_token_id": 0,
-            "pad_token_id": 0,
-            "eos_token_id": 1,
-            "ff_layer_type": "gmlp", # mlp for regular mllama gmlp, moe for mixture of experts
-            "moe_num_experts": 4, # number of experts in MoE layer. Default is 4. Disabled if ff_layer_type is not 'moe'.
-            "moe_topk": 2, # top-k routing in MoE layer. Default is 2. Disabled if ff_layer_type is not 'moe'.
         },
     },
     "feat_length": "auto", # Input audio feature length for encoder. Automatically inferred by audio_cfg.
