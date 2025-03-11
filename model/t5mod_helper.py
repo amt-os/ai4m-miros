@@ -59,7 +59,7 @@ def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
     device = encoder_hidden_states.device
 
     # Prepare dec_input_shape: (B, 1) or (B, C, 1)
-    if decoder_type == "t5":
+    if decoder_type in ["t5", "dec"]:
         dec_input_shape = (bsz, 1)
     elif decoder_type == "multi-t5":
         dec_input_shape = (bsz, decoder.num_channels, 1)
@@ -93,7 +93,7 @@ def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
     unfinished_sequences = torch.ones(dec_input_shape, dtype=torch.long, device=device)
 
     # Fast generation with past_key_values for the rest of the sequence
-    if decoder_type == "t5":
+    if decoder_type in ["t5", "dec"]:
         dec_input_ids = pred_ids[:, -1].unsqueeze(-1)  # (B, 1)
     elif decoder_type == "multi-t5":
         dec_input_ids = pred_ids[:, :, -1].unsqueeze(-1)  # (B, C, 1)

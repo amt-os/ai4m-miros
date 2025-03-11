@@ -26,6 +26,7 @@ from model.musicfm.model.musicfm_25hz import MusicFM25Hz
 from model.musicfm.model.utils import get_feat_length, TemporalUpsample, StemSeparator
 from transformers import T5Config
 from model.t5mod import T5EncoderYMT3, T5DecoderYMT3, MultiChannelT5Decoder
+from model.decmod import DecoderYMT3, MultiChannelDecoder
 from model.t5mod_helper import task_cond_dec_generate
 from model.perceiver_mod import PerceiverTFEncoder
 from model.perceiver_helper import PerceiverTFConfig
@@ -120,9 +121,9 @@ class YourMT3(pl.LightningModule):
 
         # Select Encoder type, Model-specific Config
         assert model_cfg["encoder_type"] in ["t5", "perceiver-tf", "conformer", "musicfm"]
-        assert model_cfg["decoder_type"] in ["t5", "multi-t5"]
+        assert model_cfg["decoder_type"] in ["t5", "multi-t5", "dec"]
         self.encoder_type = model_cfg["encoder_type"]  # {"t5", "perceiver-tf", "conformer", "musicfm"}
-        self.decoder_type = model_cfg["decoder_type"]  # {"t5", "multi-t5}
+        self.decoder_type = model_cfg["decoder_type"]  # {"t5", "multi-t5, "dec"}
         encoder_config = model_cfg["encoder"][self.encoder_type]  # mutable
         decoder_config = model_cfg["decoder"][self.decoder_type]  # mutable
 
@@ -206,7 +207,7 @@ class YourMT3(pl.LightningModule):
 
         # Pre-decoder
         self.pre_decoder = nn.Sequential()
-        if self.encoder_type == "perceiver-tf" and self.decoder_type == "t5":
+        if self.encoder_type == "perceiver-tf" and self.decoder_type in ["t5", "dec"]:
             t, f, c = pre_enc_output_shape  # perceiver-tf: (110, 128, 128) for 2s
             encoder_output_shape = (t, encoder_config["num_latents"], encoder_config["d_latent"])  # (T, K, D_source)
             decoder_input_shape = (t, decoder_config["d_model"])  # (T, D_target)
@@ -217,11 +218,11 @@ class YourMT3(pl.LightningModule):
             self.encoder_output_shape = encoder_output_shape
             self.decoder_input_shape = decoder_input_shape
             self.pre_decoder.append(proj_layer)
-        elif self.encoder_type == "musicfm" and self.decoder_type == "t5":
+        elif self.encoder_type == "musicfm" and self.decoder_type in ["t5", "dec"]:
             decoder_input_dim = decoder_config["d_model"]
             upsamp_layer = TemporalUpsample(input_dim = 1024, output_dim = decoder_input_dim)
             self.pre_decoder.append(upsamp_layer)
-        elif self.encoder_type in ["t5", "conformer"] and self.decoder_type == "t5":
+        elif self.encoder_type in ["t5", "conformer"] and self.decoder_type in ["t5", "dec"]:
             pass
         elif self.encoder_type == "perceiver-tf" and self.decoder_type == "multi-t5":
             # NOTE: this is experiemental, only for multi-channel decoding with 13 classes
@@ -335,6 +336,8 @@ class YourMT3(pl.LightningModule):
                 self.encoder.train(False)
         if self.decoder_type == "t5":
             self.decoder = T5DecoderYMT3(self.model_cfg["decoder"]["t5"], t5_config)
+        elif self.decoder_type == "dec":
+            self.decoder = DecoderYMT3(self.model_cfg["decoder"]["dec"], t5_config)
         elif self.decoder_type == "multi-t5":
             self.decoder = MultiChannelT5Decoder(self.model_cfg["decoder"]["multi-t5"], t5_config)
         # `shift_right` function for decoding
@@ -493,7 +496,7 @@ class YourMT3(pl.LightningModule):
         dec_input_ids = self.shift_right_fn(labels)  # t5:(B, N), multi-t5:(B, C, N)
         
         dec_inputs_embeds = self.embed_tokens(dec_input_ids)  # t5:(B, N, D), multi-t5:(B, C, N, D)
-        
+
         dec_hs, _ = self.decoder(inputs_embeds=dec_inputs_embeds, encoder_hidden_states=enc_hs, return_dict=False)
             #dec_hs, = self.decoder(inputs_embeds=dec_inputs_embeds, encoder_hidden_states=enc_hs, return_dict=False, use_cache=False)
         #print('shape after dec', dec_hs.shape)
