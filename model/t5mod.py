@@ -82,7 +82,6 @@ class T5BlockYMT3(nn.Module):
         return_dict=True,
         cache_position=None,
     ):
-
         self_attention_outputs = self.layer[0](
             hidden_states,
             attention_mask=attention_mask,
@@ -113,8 +112,8 @@ class T5BlockYMT3(nn.Module):
                 attention_mask=encoder_attention_mask,
                 position_bias=encoder_decoder_position_bias,
                 layer_head_mask=cross_attn_layer_head_mask,
-                past_key_value= past_key_value,
-                query_length= cache_position[-1] + 1,
+                past_key_value=past_key_value,
+                query_length=cache_position[-1] + 1,
                 use_cache=use_cache,
                 output_attentions=output_attentions,
             )
@@ -132,7 +131,7 @@ class T5BlockYMT3(nn.Module):
             # Keep cross-attention outputs and relative position weights
             attention_outputs = attention_outputs + cross_attention_outputs[2:]
 
-        # Apply Feed Forward layer - Modified for MoE
+        # Apply Feed Forward layer
         if self.ff_layer_type == 't5_gmlp':
             hidden_states = self.layer[-1](hidden_states)
         elif self.ff_layer_type == 'moe':
@@ -156,8 +155,7 @@ class T5BlockYMT3(nn.Module):
         else:
             outputs = outputs + attention_outputs
 
-        return outputs  # hidden-states, present_key_value_states, (self-attention position bias), (self-attention weights), (cross-attention position bias), (cross-attention weights)
-
+        return outputs  # hidden-states, past_key_value, (self-attention position bias), (self-attention weights), (cross-attention position bias), (cross-attention weights)
 
 class T5StackYMT3(T5PreTrainedModel):
     """
@@ -195,6 +193,7 @@ class T5StackYMT3(T5PreTrainedModel):
         self.post_init()
         # Model parallel
         self.gradient_checkpointing = False
+        
 
     def forward(
         self,
@@ -233,18 +232,16 @@ class T5StackYMT3(T5PreTrainedModel):
                 use_cache = False
        
         batch_size, seq_length = input_shape
+
         if use_cache is True:
             if not self.is_decoder:
                 raise ValueError(f"`use_cache` can only be set to `True` if {self} is used as a decoder")
-        
-        #initialize past_key_values
+
+        # initialize past_key_values
         return_legacy_cache = False
         return_self_attention_cache = False
-        ## there was an error in hugging face with the order of the conditionals, where past_key_values is None, is never reached.
         if self.is_decoder and (use_cache or past_key_values is not None):
-            if past_key_values is None:
-               past_key_values = EncoderDecoderCache(DynamicCache(), DynamicCache())
-            elif isinstance(past_key_values, Cache) and not isinstance(past_key_values, EncoderDecoderCache):
+            if isinstance(past_key_values, Cache) and not isinstance(past_key_values, EncoderDecoderCache):
                 return_self_attention_cache = True
                 past_key_values = EncoderDecoderCache(past_key_values, DynamicCache())
             elif not isinstance(past_key_values, EncoderDecoderCache):
@@ -255,14 +252,26 @@ class T5StackYMT3(T5PreTrainedModel):
                     "`past_key_values=EncoderDecoderCache.from_legacy_cache(past_key_values)`."
                 )
                 past_key_values = EncoderDecoderCache.from_legacy_cache(past_key_values)
-
+            elif past_key_values is None:
+                past_key_values = EncoderDecoderCache(DynamicCache(), DynamicCache())
         elif not self.is_decoder:
+            # do not pass cache object down the line for encoder stack
+            # it messes indexing later in decoder-stack because cache object is modified in-place
             past_key_values = None
 
         past_key_values_length = past_key_values.get_seq_length() if past_key_values is not None else 0
         if cache_position is None:
-            cache_position = torch.arange(past_key_values_length, past_key_values_length + seq_length, device = inputs_embeds.device)
+            cache_position = torch.arange(
+                past_key_values_length, past_key_values_length + seq_length, device=inputs_embeds.device
+            )
+        
+        # mod: additive absolute PE (sinusoidal)
+        if self.additive_pe is not None:
+            inputs_embeds = inputs_embeds + self.additive_pe(inputs_embeds.shape[1], past_key_values_length)
+        else:
+            pass  # trinable PE is implemented in T5Block
 
+            
         if attention_mask is None and not is_torchdynamo_compiling():
             # required mask seq length can be calculated via length of past cache
             mask_seq_length = past_key_values_length + seq_length
@@ -291,13 +300,12 @@ class T5StackYMT3(T5PreTrainedModel):
             if encoder_attention_mask is None:
                 encoder_attention_mask = torch.ones(
                     encoder_hidden_shape, device=inputs_embeds.device, dtype=torch.long
-                    )
+                )
             encoder_extended_attention_mask = self.invert_attention_mask(encoder_attention_mask)
         else:
             encoder_extended_attention_mask = None
 
-
-        # Prepare head mask if needed:
+        # Prepare head mask if needed
         head_mask = self.get_head_mask(head_mask, self.config.num_layers)
         cross_attn_head_mask = self.get_head_mask(cross_attn_head_mask, self.config.num_layers)
         all_hidden_states = () if output_hidden_states else None
@@ -305,12 +313,6 @@ class T5StackYMT3(T5PreTrainedModel):
         all_cross_attentions = () if (output_attentions and self.is_decoder) else None
         position_bias = None
         encoder_decoder_position_bias = None
-
-        # mod: additive absolute PE (sinusoidal)
-        if self.additive_pe is not None:
-            inputs_embeds = inputs_embeds + self.additive_pe(inputs_embeds.shape[1], past_key_values_length)
-        else:
-            pass  # trinable PE is implemented in T5Block
 
         hidden_states = self.dropout(inputs_embeds)
 
@@ -332,15 +334,13 @@ class T5StackYMT3(T5PreTrainedModel):
                     encoder_decoder_position_bias,
                     layer_head_mask,
                     cross_attn_layer_head_mask,
-                    None, #past_key_value is always None with gradient checkpointing
+                    None,  # past_key_value is always None with gradient checkpointing
                     use_cache,
                     output_attentions,
                     return_dict,
                     cache_position,
-                    )
+                )
             else:
-                #print("past_key_values", past_key_values)
-                #print("number:", i, torch.cuda.memory_summary())
                 layer_outputs = layer_module(
                     hidden_states,
                     attention_mask=causal_mask,
@@ -354,7 +354,7 @@ class T5StackYMT3(T5PreTrainedModel):
                     use_cache=use_cache,
                     output_attentions=output_attentions,
                     return_dict=return_dict,
-                    cache_position=cache_position
+                    cache_position=cache_position,
                 )
 
             # layer_outputs is a tuple with:
@@ -376,6 +376,7 @@ class T5StackYMT3(T5PreTrainedModel):
                 if self.is_decoder:
                     all_cross_attentions = all_cross_attentions + (layer_outputs[5],)
 
+
         hidden_states = self.final_layer_norm(hidden_states)
         hidden_states = self.dropout(hidden_states)
 
@@ -389,20 +390,6 @@ class T5StackYMT3(T5PreTrainedModel):
         if return_legacy_cache:
             next_cache = past_key_values.to_legacy_cache()
 
-        # def print_cache_structure(cache, indent=0):
-        #     prefix = " " * indent
-        #     if isinstance(cache, torch.Tensor):
-        #         print(f"{prefix}Tensor with shape {tuple(cache.shape)}")
-        #     elif isinstance(cache, (list, tuple)):
-        #         print(f"{prefix}{type(cache).__name__} of length {len(cache)}")
-        #         for i, item in enumerate(cache):
-        #             print(f"{prefix} Index {i}:")
-        #             print_cache_structure(item, indent + 4)
-        #     else:
-        #         print(f"{prefix}{cache} (type: {type(cache)})")
-
-        # print_cache_structure(next_cache.to_legacy_cache())
-        # exit()
         if not return_dict:
             return tuple(
                 v
@@ -412,7 +399,7 @@ class T5StackYMT3(T5PreTrainedModel):
                     all_hidden_states,
                     all_attentions,
                     all_cross_attentions,
-                ] 
+                ]
                 if v is not None
             )
         return BaseModelOutputWithPastAndCrossAttentions(
@@ -422,6 +409,7 @@ class T5StackYMT3(T5PreTrainedModel):
             attentions=all_attentions,
             cross_attentions=all_cross_attentions,
         )
+
 
     # Copied from transformers.models.llama.modeling_llama.LlamaModel._update_causal_mask    
     def _update_causal_mask(

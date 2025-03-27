@@ -124,18 +124,14 @@ model_cfg = {
             "num_channels": 13,
         },
         "dec": {
-            "d_model": 512, # Hidden size of T5 encoder. If encoder has lower dim, it is projected to this dim for enc-dec cross att.
-            "num_heads": 8,
-            "num_layers": 8,
-            "num_key_value_heads": 8,
+            "d_model": 512,
+            "hidden_size": 512, # Hidden size 
+            "num_attention_heads": 8,
+            "num_hidden_layers": 8,
             "hidden_act": "gelu_new", 
             "dropout": 0.05,
-            "position_encoding_type": "sinusoidal", # {'sinusoidal', 'rope'}.
-            "ff_widening_factor": 2, # wideening factor for MLP/MoE layers. Default is 2 in T5.
-            "ff_layer_type": "t5_gmlp", # {'t5_gmlp', 'moe', 'mlp', 'gmlp'}. 'moe' for mixture of experts, 'mlp' for standard transformer dense layer, 'gmlp' for simple gated MLP.
-            "layerdrop": 0.0,
-            "attention_implementation": "sdpa",
-            
+            "intermediate_size": 1024, # wideening factor for MLP/MoE layers. Default is 2 in T5.
+            "use_cache": True,
         },
     },
     "feat_length": "auto", # Input audio feature length for encoder. Automatically inferred by audio_cfg.

@@ -26,7 +26,7 @@ from model.musicfm.model.musicfm_25hz import MusicFM25Hz
 from model.musicfm.model.utils import get_feat_length, TemporalUpsample, StemSeparator
 from transformers import T5Config
 from model.t5mod import T5EncoderYMT3, T5DecoderYMT3, MultiChannelT5Decoder
-from model.decmod import DecoderYMT3, MultiChannelDecoder
+from model.decmod import YMT3DecoderConfig, DecoderYMT3
 from model.t5mod_helper import task_cond_dec_generate
 from model.perceiver_mod import PerceiverTFEncoder
 from model.perceiver_helper import PerceiverTFConfig
@@ -337,7 +337,8 @@ class YourMT3(pl.LightningModule):
         if self.decoder_type == "t5":
             self.decoder = T5DecoderYMT3(self.model_cfg["decoder"]["t5"], t5_config)
         elif self.decoder_type == "dec":
-            self.decoder = DecoderYMT3(self.model_cfg["decoder"]["dec"], t5_config)
+            dec_config = YMT3DecoderConfig()
+            self.decoder = DecoderYMT3(self.model_cfg["decoder"]["dec"], dec_config)
         elif self.decoder_type == "multi-t5":
             self.decoder = MultiChannelT5Decoder(self.model_cfg["decoder"]["multi-t5"], t5_config)
         # `shift_right` function for decoding
@@ -539,7 +540,9 @@ class YourMT3(pl.LightningModule):
             x = self.spectrogram(x)  # mel-/spectrogram: (b, 256, 512) or (B, T, F)
             x = self.pre_encoder(x)  # projection to d_model: (B, 256, 512)
         # From spectrogram to pre-decoder is the same pipeline as in forward()
-        #print("task_tokens", task_tokens)
+        if task_tokens is not None:
+            print("task_tokens", task_tokens)
+
         if task_tokens is not None and task_tokens.numel() > 0 and self.use_task_cond_encoder is True:
             # append task embedding to encoder input
             task_embed = self.embed_tokens(task_tokens)  # (B, task_len, 512)
@@ -555,7 +558,7 @@ class YourMT3(pl.LightningModule):
         # Cached-autoregressive decoding with task token (can be None) as prefix
         if max_token_length is None:
             max_token_length = self.max_total_token_length
-        print("Max_token_length", max_token_length)
+        #print("Max_token_length", max_token_length)
 
         pred_ids = task_cond_dec_generate(decoder=self.decoder,
                                           decoder_type=self.decoder_type,

@@ -14,3 +14,4 @@ model/musicfm/data/*
 *.out
 *.sh
 *.pt
+model/t5mod_ori.py
