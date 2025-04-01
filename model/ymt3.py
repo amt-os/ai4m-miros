@@ -23,10 +23,10 @@ import wandb
 from einops import rearrange
 
 from model.musicfm.model.musicfm_25hz import MusicFM25Hz
-from model.musicfm.model.utils import get_feat_length, TemporalUpsample, StemSeparator
 from transformers import T5Config
+from model.adapter_utils import MusicFMAdapter, get_feat_length, TemporalUpsample
 from model.t5mod import T5EncoderYMT3, T5DecoderYMT3, MultiChannelT5Decoder
-from model.decmod import YMT3DecoderConfig, DecoderYMT3
+from model.decmod import YMT3DecoderConfig, DecoderYMT3, MultiChannelDecoderYMT3
 from model.t5mod_helper import task_cond_dec_generate
 from model.perceiver_mod import PerceiverTFEncoder
 from model.perceiver_helper import PerceiverTFConfig
@@ -121,7 +121,7 @@ class YourMT3(pl.LightningModule):
 
         # Select Encoder type, Model-specific Config
         assert model_cfg["encoder_type"] in ["t5", "perceiver-tf", "conformer", "musicfm"]
-        assert model_cfg["decoder_type"] in ["t5", "multi-t5", "dec"]
+        assert model_cfg["decoder_type"] in ["t5", "multi-t5", "dec", "multi-dec"]
         self.encoder_type = model_cfg["encoder_type"]  # {"t5", "perceiver-tf", "conformer", "musicfm"}
         self.decoder_type = model_cfg["decoder_type"]  # {"t5", "multi-t5, "dec"}
         encoder_config = model_cfg["encoder"][self.encoder_type]  # mutable
@@ -233,12 +233,12 @@ class YourMT3(pl.LightningModule):
                                                             output_shape=decoder_input_shape,
                                                             proj_type=self.pre_decoder_type)
             self.pre_decoder.append(proj_layer)
-        elif self.encoder_type == "musicfm" and self.decoder_type == 'multi-t5':
+        elif self.encoder_type == "musicfm" and self.decoder_type == 'multi-dec':
             decoder_channels = decoder_config["num_channels"]
             decoder_input_dim = decoder_config["d_model"]
-            stemify = StemSeparator(K = decoder_channels)
-            self.pre_decoder.append(stemify)
-            upsamp_layer = TemporalUpsample(input_dim = 1024, output_dim = decoder_input_dim)
+            adapter = MusicFMAdapter(1024, dec_hidden_size=decoder_input_dim, num_heads=8, k=13, emb_size=512, num_layers=3, n_iter=4)
+            self.pre_decoder.append(adapter)
+            upsamp_layer = TemporalUpsample(input_dim = decoder_input_dim, output_dim = decoder_input_dim)
             self.pre_decoder.append(upsamp_layer)
         else:
             raise NotImplementedError(
@@ -333,7 +333,14 @@ class YourMT3(pl.LightningModule):
                                         stat_path = stat_path, 
                                         model_path = model_path)
             if self.model_cfg["encoder"]["musicfm"]["freeze"]:
-                self.encoder.train(False)
+                for param in self.encoder.parameters():
+                    param.requires_grad = False
+
+                # for layer in self.encoder.conformer.layers[-2:]:
+                #     for param in layer.parameters():
+                #         param.requires_grad = True
+                print("Training Frozen MusicFM Encoder")
+
         if self.decoder_type == "t5":
             self.decoder = T5DecoderYMT3(self.model_cfg["decoder"]["t5"], t5_config)
         elif self.decoder_type == "dec":
@@ -341,6 +348,9 @@ class YourMT3(pl.LightningModule):
             self.decoder = DecoderYMT3(self.model_cfg["decoder"]["dec"], dec_config)
         elif self.decoder_type == "multi-t5":
             self.decoder = MultiChannelT5Decoder(self.model_cfg["decoder"]["multi-t5"], t5_config)
+        elif self.decoder_type == "multi-dec":
+            dec_config = YMT3DecoderConfig()
+            self.decoder = MultiChannelDecoderYMT3(self.model_cfg["decoder"]["multi-dec"], dec_config)
         # `shift_right` function for decoding
         self.shift_right_fn = self.decoder._shift_right
 
@@ -499,12 +509,6 @@ class YourMT3(pl.LightningModule):
         dec_inputs_embeds = self.embed_tokens(dec_input_ids)  # t5:(B, N, D), multi-t5:(B, C, N, D)
 
         dec_hs, _ = self.decoder(inputs_embeds=dec_inputs_embeds, encoder_hidden_states=enc_hs, return_dict=False)
-            #dec_hs, = self.decoder(inputs_embeds=dec_inputs_embeds, encoder_hidden_states=enc_hs, return_dict=False, use_cache=False)
-        #print('shape after dec', dec_hs.shape)
-
-        if self.model_cfg["tie_word_embeddings"] is True:
-            dec_hs = dec_hs * (self.model_cfg["decoder"][self.decoder_type]["d_model"]**-0.5)
-
         logits = self.lm_head(dec_hs)
 
         loss = None
@@ -765,6 +769,15 @@ class YourMT3(pl.LightningModule):
         decoding_time_sec = t.elapsed_time()
         self.log('val_loss', loss, prog_bar=True, batch_size=n_items, sync_dist=True)
         # self.val_metrics[dataloader_idx].bulk_update_errors({'decoding_time': decoding_time_sec})
+
+    def on_before_optimizer_step(self, optimizer):
+        # Option 1: Compute total norm (similar to track_grad_norm=2)
+        norms = [p.grad.detach().norm(2) for p in self.parameters() if p.grad is not None]
+        if not norms: # Handle case with no gradients
+            return
+        total_norm = torch.stack(norms).norm(2)
+        if torch.isnan(total_norm) or torch.isinf(total_norm) or total_norm > 100: # Check for NaN, inf or a large threshold
+             print(f"WARNING: High gradient norm detected: {total_norm}")
 
     def on_validation_epoch_end(self) -> None:
         for val_metrics in self.val_metrics:

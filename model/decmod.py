@@ -2,6 +2,7 @@ import copy
 from typing import Optional, Tuple, Dict, Union
 import torch
 from torch import nn
+from einops import rearrange
 from transformers.utils import (
     is_torch_flex_attn_available,
     logging,
@@ -24,6 +25,7 @@ from model.flashdec_helper import (
     RMSNorm,
     gMLP,
     Attention,
+    RotaryEmbedding,
 )
 from model.positional_encoding import FixedSinusoidalPositionalEmbedding
 
@@ -46,6 +48,7 @@ class YMT3DecoderLayer(nn.Module):
         self,
         hidden_states,
         cross_attention_states,
+        position_embeddings=None,
         attention_mask=None,
         past_key_value=None,
         use_cache=False,
@@ -55,13 +58,13 @@ class YMT3DecoderLayer(nn.Module):
         **kwargs: Unpack[FlashAttentionKwargs],
         ):
         
-        
         residual = hidden_states
         #self attn residual operation:
         hidden_states = self.pre_self_norm(hidden_states)
         hidden_states, self_attn_weights = self.self_attn(
             hidden_states=hidden_states,
             cross_attention_states=None, #none for self attneiton
+            position_embeddings=position_embeddings,
             attention_mask=attention_mask,
             past_key_value=past_key_value,
             output_attentions=output_attentions,
@@ -70,13 +73,13 @@ class YMT3DecoderLayer(nn.Module):
             **kwargs,
         )                                        
         hidden_states = residual + nn.functional.dropout(hidden_states, p=self.dropout, training=self.training)
-
         residual = hidden_states
         #cross attn residual operation:
         hidden_states = self.pre_cross_norm(hidden_states)
         hidden_states, cross_attn_weights = self.cross_attn(
             hidden_states=hidden_states,
             cross_attention_states=cross_attention_states,
+            position_embeddings=None, # No rotary emb for cross attention
             attention_mask=None, # No masking for cross attention
             past_key_value=past_key_value,
             output_attentions=output_attentions,
@@ -111,9 +114,16 @@ class YMT3DecoderStack(YMT3DecoderPreTrainedModel):
         config,
     ):
         super().__init__(config)
-
-        self.additive_pe = FixedSinusoidalPositionalEmbedding(config.num_max_positions,
+        self.additive_pe = None
+        self.rotary_emb = None
+        if config.position_encoding_type == "sinusoidal":
+            print("USING ABS EMBEDDING")
+            self.additive_pe = FixedSinusoidalPositionalEmbedding(config.num_max_positions,
                                                                   embedding_dim=config.hidden_size)
+        else:
+            print("USING ROTARY EMBEDDING")
+            self.rotary_emb = RotaryEmbedding(config)
+
         self.block = nn.ModuleList(
                 [YMT3DecoderLayer(config, layer_idx=i) for i in range(config.num_layers)])
 
@@ -138,6 +148,7 @@ class YMT3DecoderStack(YMT3DecoderPreTrainedModel):
         output_hidden_states=None,
         return_dict=None,
         cache_position=None,
+        position_ids=None,
         **flash_attn_kwargs: Unpack[FlashAttentionKwargs],
     ):
         output_attentions = output_attentions if output_attentions is not None else self.config.output_attentions
@@ -166,9 +177,13 @@ class YMT3DecoderStack(YMT3DecoderPreTrainedModel):
         return_legacy_cache = False
         return_self_attention_cache = False
         if use_cache or past_key_values is not None:
-            if isinstance(past_key_values, Cache) and not isinstance(past_key_values, EncoderDecoderCache):
+            if past_key_values is None:
+               past_key_values = EncoderDecoderCache(DynamicCache(), DynamicCache())
+               
+            elif isinstance(past_key_values, Cache) and not isinstance(past_key_values, EncoderDecoderCache):
                 return_self_attention_cache = True
                 past_key_values = EncoderDecoderCache(past_key_values, DynamicCache())
+
             elif not isinstance(past_key_values, EncoderDecoderCache):
                 return_legacy_cache = True
                 logger.warning_once(
@@ -177,17 +192,15 @@ class YMT3DecoderStack(YMT3DecoderPreTrainedModel):
                     "`past_key_values=EncoderDecoderCache.from_legacy_cache(past_key_values)`."
                 )
                 past_key_values = EncoderDecoderCache.from_legacy_cache(past_key_values)
-            elif past_key_values is None:
-                past_key_values = EncoderDecoderCache(DynamicCache(), DynamicCache())
 
         past_key_values_length = past_key_values.get_seq_length() if past_key_values is not None else 0
         if cache_position is None:
             cache_position = torch.arange(
                 past_key_values_length, past_key_values_length + seq_length, device=inputs_embeds.device
             )
+        if position_ids is None:
+            position_ids = cache_position.unsqueeze(0)
 
-        inputs_embeds = inputs_embeds + self.additive_pe(inputs_embeds.shape[1], past_key_values_length)
-     
         causal_mask = self._update_causal_mask(
             attention_mask,
             inputs_embeds,
@@ -196,12 +209,21 @@ class YMT3DecoderStack(YMT3DecoderPreTrainedModel):
             output_attentions,
         )
 
+        hidden_states = inputs_embeds
+        #sinusoidal encoding mod
+
+        if self.additive_pe is not None:
+            hidden_states = hidden_states + self.additive_pe(hidden_states.shape[1], past_key_values_length)
+            position_embeddings = None
+
+        else:
+            position_embeddings = self.rotary_emb(hidden_states, position_ids)
+
         all_hidden_states = () if output_hidden_states else None
         all_attentions = () if output_attentions else None
         all_cross_attentions = () if output_attentions else None
 
-        hidden_states = nn.functional.dropout(inputs_embeds, p=self.dropout, training=self.training)
-
+        hidden_states = nn.functional.dropout(hidden_states, p=self.dropout, training=self.training)
         for i, layer_module in enumerate(self.block):
             if output_hidden_states:
                 all_hidden_states = all_hidden_states + (hidden_states,)
@@ -211,6 +233,7 @@ class YMT3DecoderStack(YMT3DecoderPreTrainedModel):
                     layer_module.forward,
                     hidden_states,
                     encoder_hidden_states,
+                    position_embeddings,
                     causal_mask,
                     None,  # past_key_value is always None with gradient checkpointing
                     use_cache,
@@ -222,6 +245,7 @@ class YMT3DecoderStack(YMT3DecoderPreTrainedModel):
                 layer_outputs = layer_module(
                     hidden_states,
                     cross_attention_states=encoder_hidden_states,
+                    position_embeddings=position_embeddings,
                     attention_mask=causal_mask,
                     past_key_value=past_key_values,
                     use_cache=use_cache,
@@ -399,6 +423,7 @@ class YMT3DecoderStack(YMT3DecoderPreTrainedModel):
 class DecoderYMT3(YMT3DecoderPreTrainedModel):
 
     def __init__(self, decoder_config: Optional[Dict] = None, config: Optional[YMT3DecoderConfig] = None):
+        
         if config is None:
             config = YMT3DecoderConfig()
         if decoder_config is not None:
@@ -470,3 +495,106 @@ class DecoderYMT3(YMT3DecoderPreTrainedModel):
                 cross_attentions=decoder_outputs[4] if len(decoder_outputs) > 4 else None,
             )
 
+
+class MultiChannelDecoderYMT3(YMT3DecoderPreTrainedModel):
+
+    def __init__(self, decoder_config: Optional[Dict] = None, config: Optional[YMT3DecoderConfig] = None):
+        if config is None:
+            config = YMT3DecoderConfig()
+        if decoder_config is not None:
+            config = copy.deepcopy(config)
+            config.update(decoder_config)
+
+        super().__init__(config)
+        self.model_dim = config.hidden_size
+        self.decoder = YMT3DecoderStack(config)
+        # Multi-channel parameters
+        self.num_channels = config.num_channels
+
+        # Initialize weights and apply final processing
+        self.post_init()
+
+    """temporary fix for torch.compile issue"""
+
+    def forward(self, **kwargs):
+        if self.training is True:
+            return self._forward_compile(**kwargs)
+        else:
+            return self._forward_no_compile(**kwargs)
+
+    def _forward_no_compile(self, **kwargs):
+        return self._forward(**kwargs)
+
+    @torch.compile
+    def _forward_compile(self, **kwargs):
+        return self._forward(**kwargs)
+
+    def _forward(
+        self,
+        # input_ids: torch.LongTensor, # removed since embed_tokens is outside the decoder
+        inputs_embeds: Optional[torch.FloatTensor] = None,
+        attention_mask: Optional[torch.FloatTensor] = None,  # decoder_attention_mask
+        encoder_hidden_states: Optional[torch.FloatTensor] = None,
+        past_key_values: Optional[Tuple[Tuple[torch.Tensor]]] = None,
+        use_cache: Optional[bool] = None,
+        output_attentions: Optional[bool] = None,
+        output_hidden_states: Optional[bool] = None,
+        return_dict: Optional[bool] = None,
+        cache_position: Optional[torch.LongTensor] = None,
+    ) -> Union[Tuple[torch.FloatTensor], BaseModelOutputWithPastAndCrossAttentions]:
+        use_cache = use_cache if use_cache is not None else self.config.use_cache
+        return_dict = return_dict if return_dict is not None else self.config.use_return_dict
+        """
+        Args:
+            inputs_embeds: torch.FloatTensor (B, K, T, D), where K is the number of channels
+            encoder_hidden_states: torch.FloatTensor (B, K, T, D), where K is the number of channels
+        
+        Returns:
+            decoder_outputs: BaseModelOutputWithPastAndCrossAttentions
+                last_hidden_state: torch.FloatTensor (B, K, T, D), where K is the number of channels
+                past_key_values: Tuple[Tuple[torch.Tensor]]
+                hidden_states: Tuple[torch.FloatTensor]
+                attentions: Tuple[torch.FloatTensor]
+                cross_attentions: Tuple[torch.FloatTensor]
+
+        """
+        if isinstance(encoder_hidden_states, BaseModelOutput):
+            encoder_hidden_states = encoder_hidden_states.last_hidden_state
+        #print('shape inputs embed', inputs_embeds.shape)
+        # print('encoder inputs embed', encoder_hidden_states.shape)
+        # Reshape input_embeds and encoder_hidden_states
+        b, k, t, d = inputs_embeds.size()
+        inputs_embeds = rearrange(inputs_embeds, 'b k t d -> (b k) t d')
+        encoder_hidden_states = rearrange(encoder_hidden_states, 'b k t d -> (b k) t d')
+
+        # K-channel Decoding
+        decoder_outputs = self.decoder(
+            inputs_embeds=inputs_embeds,
+            attention_mask=attention_mask,
+            past_key_values=past_key_values,
+            encoder_hidden_states=encoder_hidden_states,
+            use_cache=use_cache,
+            output_attentions=output_attentions,
+            output_hidden_states=output_hidden_states,
+            return_dict=True,
+            cache_position=cache_position,
+        )
+
+        # Reshape decoder_outputs
+        decoder_outputs['last_hidden_state'] = rearrange(decoder_outputs['last_hidden_state'],
+                                                         '(b k) t d -> b k t d',
+                                                         b=b,
+                                                         k=k)
+
+        if not return_dict:
+            # Collecting values from decoder_outputs in a specific order
+            outputs = (
+                decoder_outputs['last_hidden_state'],
+                decoder_outputs.get('past_key_values', None),
+                decoder_outputs.get('hidden_states', None),
+                decoder_outputs.get('attentions', None),
+                decoder_outputs.get('cross_attentions', None),
+            )
+            return tuple(v for v in outputs if v is not None)
+        else:
+            return decoder_outputs  # ['last_hidden_state']: (B, K, T, D)

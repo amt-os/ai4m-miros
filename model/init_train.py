@@ -96,7 +96,7 @@ def initialize_trainer(args: argparse.Namespace,
 
         # ddp strategy
         if args.strategy == 'ddp':
-            args.strategy = 'ddp_find_unused_parameters_true'  # fix for conformer or pitchshifter having unused parameter issue
+            #args.strategy = 'ddp_find_unused_parameters_true'  # fix for conformer or pitchshifter having unused parameter issue
 
             # sync-batchnorm
             if args.sync_batchnorm is True:
@@ -211,7 +211,7 @@ def update_config(args, shared_cfg, stage: Literal['train', 'test'] = 'train'):
     if args.decoder_position_encoding_type != 'default':
         if args.decoder_position_encoding_type in ['None', 'none', '0']:
             raise ValueError('Decoder PE type cannot be None')
-        elif args.decoder_position_encoding_type in ['sinusoidal', 'trainable']:
+        elif args.decoder_position_encoding_type in ['sinusoidal', 'trainable', 'rope']:
             model_cfg["decoder"][model_cfg["decoder_type"]]["position_encoding_type"] = str(
                 args.decoder_position_encoding_type)
         else:

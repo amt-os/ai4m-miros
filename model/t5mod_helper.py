@@ -20,7 +20,7 @@ from typing import Optional, Callable, Union, Literal
 
 @torch.no_grad()
 def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
-                           decoder_type: Literal["t5", "multi-t5"],
+                           decoder_type: Literal["t5", "multi-t5", "multi-dec"],
                            embed_tokens: nn.Embedding,
                            lm_head: nn.Module,
                            encoder_hidden_states: torch.FloatTensor,
@@ -61,7 +61,7 @@ def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
     # Prepare dec_input_shape: (B, 1) or (B, C, 1)
     if decoder_type in ["t5", "dec"]:
         dec_input_shape = (bsz, 1)
-    elif decoder_type == "multi-t5":
+    elif decoder_type in ["multi-t5", "multi-dec"]:
         dec_input_shape = (bsz, decoder.num_channels, 1)
     else:
         raise ValueError(f"decoder_type {decoder_type} is not supported.")
@@ -95,7 +95,7 @@ def task_cond_dec_generate(decoder: Union[T5DecoderYMT3, MultiChannelT5Decoder],
     # Fast generation with past_key_values for the rest of the sequence
     if decoder_type in ["t5", "dec"]:
         dec_input_ids = pred_ids[:, -1].unsqueeze(-1)  # (B, 1)
-    elif decoder_type == "multi-t5":
+    elif decoder_type in ["multi-t5", "multi-dec"]:
         dec_input_ids = pred_ids[:, :, -1].unsqueeze(-1)  # (B, C, 1)
     for i in range(max_length - prefix_length - 1):  # -1 for <eos> token
         if debug:

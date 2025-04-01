@@ -101,6 +101,15 @@ task_cfg = {
         "max_note_token_length_per_ch": 256, # multi-channel decoding exclusive parameter
         "mask_loss_strategy": None, # multi-channel decoding exclusive parameter
     },
+    "mc13_full_plus_720": { # multi-channel decoding task of {34 classes + drums + singing & chorus} mapped to 13 channels
+        "name": "mc13_full_plus_720",
+        "train_program_vocab": program_vocab_presets["mt3_full_plus"],
+        "train_drum_vocab": drum_vocab_presets["gm"],
+        "program2channel_vocab_source": program_vocab_presets["gm_plus"],
+        "num_decoding_channels": 13,
+        "max_note_token_length_per_ch": 1024, # multi-channel decoding exclusive parameter
+        "mask_loss_strategy": None, # multi-channel decoding exclusive parameter
+    },
     "mc13_full_plus_600": { # multi-channel decoding task of {34 classes + drums + singing & chorus} mapped to 13 channels
         "name": "mc13_full_plus_600",
         "train_program_vocab": program_vocab_presets["mt3_full_plus"],

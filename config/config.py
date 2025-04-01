@@ -45,7 +45,7 @@ model_cfg = {
     "use_task_conditional_encoder": True, # True by default, but default task is None. So not activated by default. 
     "use_task_conditional_decoder": True, # True by default, but default task is None. So not activated by default.  
     "d_feat": "auto", # Input audio feature dimension for encoder. Automatically inferred by audio_cfg and existence of pre_encoders.
-    "tie_word_embeddings": True, # If True, weights of embed_tokens and lm_head are tied for stabilizing gradients. 
+    "tie_word_embeddings": False, # If True, weights of embed_tokens and lm_head are tied for stabilizing gradients. 
     "vocab_size": "auto", # int or "auto", automatically inferred by task manager.
     "num_max_positions": "auto", # int or "auto". Length of positional encoding. Automatically inferred by "feat_length", "event_length" and task_manager.max_task_token_length.
     # 'vocab_size', 'tie_word_embeddings' and 'num_max_positions' are auto-copied to encoder and decoder configs in the below.
@@ -100,7 +100,8 @@ model_cfg = {
             "is_flash": True, 
             "stat_path": os.path.join('/share/prj-amt/amt/src/model/', "musicfm", "data", "msd_stats.json"), 
             "model_path": os.path.join('/share/prj-amt/amt/src/model/', "musicfm", "data", "pretrained_msd.pt"),
-            "freeze": False}
+            "freeze": True,
+            }
 
     },
     "decoder": {
@@ -127,11 +128,24 @@ model_cfg = {
             "d_model": 512,
             "hidden_size": 512, # Hidden size 
             "num_attention_heads": 8,
+            "position_encoding_type": "rope", #{'sinusoidal', 'rope'}.
             "num_hidden_layers": 8,
             "hidden_act": "gelu_new", 
             "dropout": 0.05,
             "intermediate_size": 1024, # wideening factor for MLP/MoE layers. Default is 2 in T5.
             "use_cache": True,
+        },
+        "multi-dec": {
+            "d_model": 512,
+            "hidden_size": 512, # Hidden size 
+            "num_attention_heads": 8,
+            "position_encoding_type": "rope", #{'sinusoidal', 'rope'}.
+            "num_hidden_layers": 8,
+            "hidden_act": "gelu_new", 
+            "dropout": 0.05,
+            "intermediate_size": 1024, # wideening factor for MLP/MoE layers. Default is 2 in T5.
+            "use_cache": True,
+            "num_channels": 13,
         },
     },
     "feat_length": "auto", # Input audio feature length for encoder. Automatically inferred by audio_cfg.
