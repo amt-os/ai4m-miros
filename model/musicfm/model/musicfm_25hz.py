@@ -20,12 +20,9 @@ import math
 from torch import nn
 from einops import rearrange
 from torchaudio.transforms import Resample
-
 from ..modules.random_quantizer import RandomProjectionQuantizer
 from ..modules.features import MelSTFT
 from ..modules.conv import Conv2dSubsampling
-import torchaudio.functional as F_a
-
 
 
 class MusicFM25Hz(nn.Module):
@@ -132,29 +129,29 @@ class MusicFM25Hz(nn.Module):
 
         self.resample = Resample(new_freq = 24000)
 
-    def masking(self, x):
-        """random masking of 400ms with given probability"""
-        mx = x.clone()
-        b, t = mx.shape
-        len_masking_raw = int(24000 * self.mask_hop)
-        len_masking_token = int(24000 / self.hop_length / 2 / 2 * self.mask_hop)
+    # def masking(self, x):
+    #     """random masking of 400ms with given probability"""
+    #     mx = x.clone()
+    #     b, t = mx.shape
+    #     len_masking_raw = int(24000 * self.mask_hop)
+    #     len_masking_token = int(24000 / self.hop_length / 2 / 2 * self.mask_hop)
 
-        # get random mask indices
-        start_indices = torch.rand(b, t // len_masking_raw) < self.mask_prob
-        time_domain_masked_indices = torch.nonzero(
-            start_indices.repeat_interleave(len_masking_raw, dim=1)
-        )
-        token_domain_masked_indices = torch.nonzero(
-            start_indices.repeat_interleave(len_masking_token, dim=1)
-        )
+    #     # get random mask indices
+    #     start_indices = torch.rand(b, t // len_masking_raw) < self.mask_prob
+    #     time_domain_masked_indices = torch.nonzero(
+    #         start_indices.repeat_interleave(len_masking_raw, dim=1)
+    #     )
+    #     token_domain_masked_indices = torch.nonzero(
+    #         start_indices.repeat_interleave(len_masking_token, dim=1)
+    #     )
 
-        # mask with random values
-        masking_noise = (
-            torch.randn(time_domain_masked_indices.shape[0], dtype=x.dtype) * 0.1
-        )  # 0 mean 0.1 std
-        mx[tuple(time_domain_masked_indices.t())] = masking_noise.to(x.device)
+    #     # mask with random values
+    #     masking_noise = (
+    #         torch.randn(time_domain_masked_indices.shape[0], dtype=x.dtype) * 0.1
+    #     )  # 0 mean 0.1 std
+    #     mx[tuple(time_domain_masked_indices.t())] = masking_noise.to(x.device)
 
-        return mx, token_domain_masked_indices
+    #     return mx, token_domain_masked_indices
 
     @torch.no_grad()
     def preprocessing(self, x, features):
@@ -179,19 +176,6 @@ class MusicFM25Hz(nn.Module):
                 out[key] = out[key].to(torch.bfloat16)
         return out
 
-    def encoder(self, x):
-        """2-layer conv + w2v-conformer"""
-        x = self.conv(x)
-        out = self.conformer(x, output_hidden_states=True)
-        hidden_emb = out["hidden_states"]
-        last_emb = out["last_hidden_state"]
-        logits = self.linear(last_emb)
-        logits = {
-            key: logits[:, :, i * self.codebook_size : (i + 1) * self.codebook_size]
-            for i, key in enumerate(self.features)
-        }
-        return logits, hidden_emb
-
     @torch.no_grad()
     def normalize(self, x):
         """normalize the input audio to have zero mean unit variance"""
@@ -199,72 +183,101 @@ class MusicFM25Hz(nn.Module):
             x[key] = (x[key] - self.stat["%s_mean" % key]) / self.stat["%s_std" % key]
         return x
 
-    @torch.no_grad()
-    def rearrange(self, x):
-        """rearrange the batch to flatten every 4 steps"""
-        for key in x.keys():
-            if key == "chromagram":
-                x[key] = rearrange(x[key], "b f t -> b t f")
-            else:
-                x[key] = rearrange(x[key], "b f (t s) -> b t (s f)", s=4)
-        return x
+    """temporary fix for torch.compile issue"""
 
-    @torch.no_grad()
-    def tokenize(self, x):
-        out = {}
-        for key in x.keys():
-            layer = getattr(self, "quantizer_%s" % key)
-            out[key] = layer(x[key])
+    def forward(self, **kwargs):
+        if self.training is True:
+            return self._forward_compile(**kwargs)
+        else:
+            return self._forward_no_compile(**kwargs)
+
+    def _forward_no_compile(self, **kwargs):
+        return self._forward(**kwargs)
+
+    @torch.compile
+    def _forward_compile(self, **kwargs):
+        return self._forward(**kwargs)
+
+    def _forward(self, inputs_embeds, output_hidden_states=False):
+        """2-layer conv + w2v-conformer"""
+        x = self.preprocessing(inputs_embeds, features=["melspec_2048"])
+        x = self.normalize(x)
+
+        x = self.conv(x["melspec_2048"])
+        out = self.conformer(hidden_states=x, output_hidden_states=output_hidden_states)
+        #last_emb = out["last_hidden_state"]
+        # logits = self.linear(last_emb)
+        # logits = {
+        #     key: logits[:, :, i * self.codebook_size : (i + 1) * self.codebook_size]
+        #     for i, key in enumerate(self.features)
+        # }
         return out
 
-    def get_targets(self, x):
-        x = self.preprocessing(x, features=self.features)
-        x = self.normalize(x)
-        x = self.rearrange(x)
-        target_tokens = self.tokenize(x)
-        return target_tokens
+    # @torch.no_grad()
+    # def tokenize(self, x):
+    #     out = {}
+    #     for key in x.keys():
+    #         layer = getattr(self, "quantizer_%s" % key)
+    #         out[key] = layer(x[key])
+    #     return out
 
-    def get_predictions(self, x):
-        # preprocessing
-        x = self.preprocessing(x, features=["melspec_2048"])
-        x = self.normalize(x)
-        #check shape of spectogram dimensions
-        # encoding
-        logits, hidden_emb = self.encoder(x["melspec_2048"])
+    # def get_targets(self, x):
+    #     x = self.preprocessing(x, features=self.features)
+    #     x = self.normalize(x)
+    #     x = self.rearrange(x)
+    #     target_tokens = self.tokenize(x)
+    #     return target_tokens
 
-        return logits, hidden_emb
+    # def get_predictions(self, x):
+    #     # preprocessing
+    #     x = self.preprocessing(x, features=["melspec_2048"])
+    #     x = self.normalize(x)
+    #     #check shape of spectogram dimensions
+    #     # encoding
+    #     logits, hidden_emb = self.encoder(x["melspec_2048"])
 
-    def get_latent(self, x, layer_ix=12):
-        _, hidden_states = self.get_predictions(x)
-        emb = hidden_states[layer_ix]
-        return emb
+    #     return logits, hidden_emb
 
-    def get_loss(self, logits, target_tokens, masked_indices):
-        losses = {}
-        accuracies = {}
-        for key in logits.keys():
-            masked_logits = logits[key][tuple(masked_indices.t())]
-            masked_tokens = target_tokens[key][tuple(masked_indices.t())]
-            losses[key] = self.loss(masked_logits, masked_tokens)
-            accuracies[key] = (
-                torch.sum(masked_logits.argmax(-1) == masked_tokens)
-                / masked_tokens.numel()
-            )
-        return losses, accuracies
+    # def get_latent(self, x, layer_ix=12):
+    #     _, hidden_states = self.get_predictions(x)
+    #     emb = hidden_states[layer_ix]
+    #     return emb
 
-    def forward(self, x):
-        # get target feature tokens
-        target_tokens = self.get_targets(x)
+    # def get_loss(self, logits, target_tokens, masked_indices):
+    #     losses = {}
+    #     accuracies = {}
+    #     for key in logits.keys():
+    #         masked_logits = logits[key][tuple(masked_indices.t())]
+    #         masked_tokens = target_tokens[key][tuple(masked_indices.t())]
+    #         losses[key] = self.loss(masked_logits, masked_tokens)
+    #         accuracies[key] = (
+    #             torch.sum(masked_logits.argmax(-1) == masked_tokens)
+    #             / masked_tokens.numel()
+    #         )
+    #     return losses, accuracies
 
-        # masking
-        x, masked_indices = self.masking(x)
+    # def forward(self, x):
+    #     # get target feature tokens
+    #     target_tokens = self.get_targets(x)
 
-        # forward
-        logits, hidden_emb = self.get_predictions(x)
+    #     # masking
+    #     x, masked_indices = self.masking(x)
 
-        # get loss
-        losses, accuracies = self.get_loss(logits, target_tokens, masked_indices)
+    #     # forward
+    #     logits, hidden_emb = self.get_predictions(x)
 
-        return logits, hidden_emb, losses, accuracies
+    #     # get loss
+    #     losses, accuracies = self.get_loss(logits, target_tokens, masked_indices)
+
+    #     return logits, hidden_emb, losses, accuracies
 
 
+    # @torch.no_grad()
+    # def rearrange(self, x):
+    #     """rearrange the batch to flatten every 4 steps"""
+    #     for key in x.keys():
+    #         if key == "chromagram":
+    #             x[key] = rearrange(x[key], "b f t -> b t f")
+    #         else:
+    #             x[key] = rearrange(x[key], "b f (t s) -> b t (s f)", s=4)
+    #     return x

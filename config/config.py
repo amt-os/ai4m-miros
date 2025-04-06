@@ -100,7 +100,7 @@ model_cfg = {
             "is_flash": True, 
             "stat_path": os.path.join('/share/prj-amt/amt/src/model/', "musicfm", "data", "msd_stats.json"), 
             "model_path": os.path.join('/share/prj-amt/amt/src/model/', "musicfm", "data", "pretrained_msd.pt"),
-            "freeze": True,
+            "freeze": False,
             }
 
     },
@@ -130,7 +130,7 @@ model_cfg = {
             "num_attention_heads": 8,
             "position_encoding_type": "rope", #{'sinusoidal', 'rope'}.
             "num_hidden_layers": 8,
-            "hidden_act": "gelu_new", 
+            "hidden_act": "silu", 
             "dropout": 0.05,
             "intermediate_size": 1024, # wideening factor for MLP/MoE layers. Default is 2 in T5.
             "use_cache": True,
@@ -141,11 +141,12 @@ model_cfg = {
             "num_attention_heads": 8,
             "position_encoding_type": "rope", #{'sinusoidal', 'rope'}.
             "num_hidden_layers": 8,
-            "hidden_act": "gelu_new", 
+            "hidden_act": "silu", 
             "dropout": 0.05,
             "intermediate_size": 1024, # wideening factor for MLP/MoE layers. Default is 2 in T5.
             "use_cache": True,
             "num_channels": 13,
+            "training_chunk_size": 13, # process multi channel output in chunks because of memory constrains.
         },
     },
     "feat_length": "auto", # Input audio feature length for encoder. Automatically inferred by audio_cfg.
@@ -162,8 +163,8 @@ shared_cfg = {
     "BSZ": { # global batch size is local_bsz * n_GPUs in DDP mode
         "train_sub": 12, #20, # sub-batch size is per CPU worker
         "train_local": 24, #40, # local batch size is per GPU in DDP mode
-        "validation": 64, # validation batch size is per GPU in DDP mode
-        "test": 64,
+        "validation": 52, # validation batch size is per GPU in DDP mode
+        "test": 52,
     },
     "AUGMENTATION": {
         "train_random_amp_range": [0.8, 1.1], # min and max amplitude scaling factor

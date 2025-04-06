@@ -340,6 +340,8 @@ class YourMT3(pl.LightningModule):
                 #     for param in layer.parameters():
                 #         param.requires_grad = True
                 print("Training Frozen MusicFM Encoder")
+            else:
+                print("Fine-tuning MusicFM")
 
         if self.decoder_type == "t5":
             self.decoder = T5DecoderYMT3(self.model_cfg["decoder"]["t5"], t5_config)
@@ -488,10 +490,8 @@ class YourMT3(pl.LightningModule):
         #     task_embed = self.embed_tokens(task_tokens)  # (B, task_len, 512)
         #     x = torch.cat([task_embed, x], dim=1)  # (B, task_len + 256, 512)
 
-        if self.encoder_type == 'musicfm':
-            enc_hs = self.encoder.get_latent(x, layer_ix=12)
-        else:
-            enc_hs = self.encoder(inputs_embeds=x)["last_hidden_state"]  # (B, T', D)
+        enc_hs = self.encoder(inputs_embeds=x)["last_hidden_state"]  
+        
         enc_hs = self.pre_decoder(enc_hs)  # (B, T', D) or (B, K, T, D)
         # print('Shape after Encoder:', enc_hs.shape) #correct 4
 
@@ -508,7 +508,7 @@ class YourMT3(pl.LightningModule):
         
         dec_inputs_embeds = self.embed_tokens(dec_input_ids)  # t5:(B, N, D), multi-t5:(B, C, N, D)
 
-        dec_hs, _ = self.decoder(inputs_embeds=dec_inputs_embeds, encoder_hidden_states=enc_hs, return_dict=False)
+        dec_hs, = self.decoder(inputs_embeds=dec_inputs_embeds, encoder_hidden_states=enc_hs, return_dict=False, use_cache=False)
         logits = self.lm_head(dec_hs)
 
         loss = None
@@ -552,10 +552,7 @@ class YourMT3(pl.LightningModule):
             task_embed = self.embed_tokens(task_tokens)  # (B, task_len, 512)
             x = torch.cat([task_embed, x], dim=1)  # (B, task_len + 256, 512)
 
-        if self.encoder_type == 'musicfm':
-            enc_hs = self.encoder.get_latent(x, layer_ix=12)
-        else:
-            enc_hs = self.encoder(inputs_embeds=x)["last_hidden_state"]  # (B, task_len + 256, 512)
+        enc_hs = self.encoder(inputs_embeds=x)["last_hidden_state"]  # (B, task_len + 256, 512)
 
         enc_hs = self.pre_decoder(enc_hs)  # (B, task_len + 256, 512)
 

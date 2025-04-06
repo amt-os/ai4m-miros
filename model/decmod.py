@@ -510,6 +510,7 @@ class MultiChannelDecoderYMT3(YMT3DecoderPreTrainedModel):
         self.decoder = YMT3DecoderStack(config)
         # Multi-channel parameters
         self.num_channels = config.num_channels
+        self.training_chunk_size = config.training_chunk_size
 
         # Initialize weights and apply final processing
         self.post_init()
@@ -564,37 +565,96 @@ class MultiChannelDecoderYMT3(YMT3DecoderPreTrainedModel):
         # print('encoder inputs embed', encoder_hidden_states.shape)
         # Reshape input_embeds and encoder_hidden_states
         b, k, t, d = inputs_embeds.size()
-        inputs_embeds = rearrange(inputs_embeds, 'b k t d -> (b k) t d')
-        encoder_hidden_states = rearrange(encoder_hidden_states, 'b k t d -> (b k) t d')
+        #print("BATCH SIZE:", b)
+        # Temporary fix for memory issue, process channels in chunks:
+        # --- Conditional Processing ---
+        if self.training:
+            # --- Training Mode: Process channels in chunks ---
+            output_chunks = []
+            for i in range(0, k, self.training_chunk_size):
+                k_start = i
+                k_end = min(i + self.training_chunk_size, k)
+                current_k = k_end - k_start
 
-        # K-channel Decoding
-        decoder_outputs = self.decoder(
-            inputs_embeds=inputs_embeds,
-            attention_mask=attention_mask,
-            past_key_values=past_key_values,
-            encoder_hidden_states=encoder_hidden_states,
-            use_cache=use_cache,
-            output_attentions=output_attentions,
-            output_hidden_states=output_hidden_states,
-            return_dict=True,
-            cache_position=cache_position,
-        )
+                # Slice inputs for the current chunk
+                chunk_inputs_embeds = inputs_embeds[:, k_start:k_end, :, :]
+                chunk_encoder_hidden_states = encoder_hidden_states[:, k_start:k_end, :, :]
 
-        # Reshape decoder_outputs
-        decoder_outputs['last_hidden_state'] = rearrange(decoder_outputs['last_hidden_state'],
-                                                         '(b k) t d -> b k t d',
-                                                         b=b,
-                                                         k=k)
+                # Reshape for the decoder stack's expected batch dimension (B * current_k, T, D)
+                chunk_inputs_embeds = rearrange(chunk_inputs_embeds, 'b ck t d -> (b ck) t d', ck=current_k)
+                chunk_encoder_hidden_states = rearrange(chunk_encoder_hidden_states, 'b ck t d -> (b ck) t d', ck=current_k)
 
-        if not return_dict:
-            # Collecting values from decoder_outputs in a specific order
-            outputs = (
-                decoder_outputs['last_hidden_state'],
-                decoder_outputs.get('past_key_values', None),
-                decoder_outputs.get('hidden_states', None),
-                decoder_outputs.get('attentions', None),
-                decoder_outputs.get('cross_attentions', None),
-            )
-            return tuple(v for v in outputs if v is not None)
+                # Call the core decoder stack for the chunk
+                # Explicitly disable cache/optional outputs for training chunks for simplicity
+                chunk_decoder_outputs = self.decoder(
+                    inputs_embeds=chunk_inputs_embeds,
+                    attention_mask=None, # Use potentially adapted mask
+                    encoder_hidden_states=chunk_encoder_hidden_states,
+                    past_key_values=None, # Ignore past_key_values during training chunking
+                    use_cache=False, # Disable cache during training chunking
+                    output_attentions=False, # Disable attentions during training chunking
+                    output_hidden_states=False, # Disable hidden states during training chunking
+                    return_dict=True, # Easier to get last_hidden_state
+                    cache_position=None, # Ignore cache_position during training chunking
+                )
+
+                # Reshape chunk output back to (B, current_k, T, D)
+                last_hidden_state_chunk = rearrange(
+                    chunk_decoder_outputs.last_hidden_state,
+                    '(b ck) t d -> b ck t d', b=b, ck=current_k
+                )
+                output_chunks.append(last_hidden_state_chunk)
+
+            # Concatenate results from all chunks along the K dimension
+            final_last_hidden_state = torch.cat(output_chunks, dim=1).contiguous() # Shape: (B, K, T, D)
+
+            # --- Construct Output ---
+            if not return_dict:
+                # Return only last_hidden_state as tuple, others are None/ignored in this path
+                return (final_last_hidden_state,)
+            else:
+                # Return object with only last_hidden_state populated
+                return BaseModelOutputWithPastAndCrossAttentions(
+                    last_hidden_state=final_last_hidden_state,
+                    past_key_values=None,
+                    hidden_states=None,
+                    attentions=None,
+                    cross_attentions=None,
+                )
         else:
-            return decoder_outputs  # ['last_hidden_state']: (B, K, T, D)
+            inputs_embeds = rearrange(inputs_embeds, 'b k t d -> (b k) t d')
+            encoder_hidden_states = rearrange(encoder_hidden_states, 'b k t d -> (b k) t d')
+
+            # K-channel Decoding
+            decoder_outputs = self.decoder(
+                inputs_embeds=inputs_embeds,
+                attention_mask=attention_mask,
+                past_key_values=past_key_values,
+                encoder_hidden_states=encoder_hidden_states,
+                use_cache=use_cache,
+                output_attentions=output_attentions,
+                output_hidden_states=output_hidden_states,
+                return_dict=True,
+                cache_position=cache_position,
+            )
+
+            # Reshape decoder_outputs
+            decoder_outputs['last_hidden_state'] = rearrange(decoder_outputs['last_hidden_state'],
+                                                            '(b k) t d -> b k t d',
+                                                            b=b,
+                                                            k=k)
+
+            if not return_dict:
+                # Collecting values from decoder_outputs in a specific order
+                outputs = (
+                    decoder_outputs['last_hidden_state'],
+                    decoder_outputs.get('past_key_values', None),
+                    decoder_outputs.get('hidden_states', None),
+                    decoder_outputs.get('attentions', None),
+                    decoder_outputs.get('cross_attentions', None),
+                )
+                return tuple(v for v in outputs if v is not None)
+            else:
+                return decoder_outputs  # ['last_hidden_state']: (B, K, T, D)
+
+

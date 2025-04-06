@@ -142,6 +142,7 @@ def main():
                        task_manager=tm,
                        train_num_samples_per_epoch=args.train_num_samples_per_epoch,
                        audio_cfg=audio_cfg,
+                       shared_cfg=shared_cfg,
                        **shared_cfg["AUGMENTATION"])
 
     model = YourMT3(

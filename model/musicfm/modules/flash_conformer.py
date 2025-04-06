@@ -694,8 +694,14 @@ class Wav2Vec2ConformerSelfAttention(nn.Module):
         key = key.transpose(1, 2)
         value = value.transpose(1, 2)
 
-        with sdpa_kernel(SDPBackend.FLASH_ATTENTION): #torch.backends.cuda.sdp_kernel(enable_math=False, enable_flash=True, enable_mem_efficient=False):
-            hidden_states = F.scaled_dot_product_attention(query, key, value, attn_mask=attention_mask, dropout_p=self.dropout_p if self.training else 0.0, is_causal=self.is_causal)
+        #with sdpa_kernel(SDPBackend.FLASH_ATTENTION): #torch.backends.cuda.sdp_kernel(enable_math=False, enable_flash=True, enable_mem_efficient=False):
+        hidden_states = F.scaled_dot_product_attention(
+            query, 
+            key, 
+            value,
+            attn_mask=None, 
+            dropout_p=self.dropout_p if self.training else 0.0, 
+            is_causal=False)
         probs = None
 
         # # apply attention_mask if necessary

@@ -96,7 +96,7 @@ def initialize_trainer(args: argparse.Namespace,
 
         # ddp strategy
         if args.strategy == 'ddp':
-            #args.strategy = 'ddp_find_unused_parameters_true'  # fix for conformer or pitchshifter having unused parameter issue
+            args.strategy = 'ddp_find_unused_parameters_true'  # fix for conformer or pitchshifter having unused parameter issue
 
             # sync-batchnorm
             if args.sync_batchnorm is True:

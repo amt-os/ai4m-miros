@@ -366,9 +366,25 @@ class MusicFMAdapter(nn.Module):
         self.adapter_layers = nn.ModuleList(
             [AdapterLayer(self.dec_hidden_size, k=self.k, num_heads=num_heads) for layer_idx in range(num_layers)]
         )
+    def forward(self, *args):
+        if self.training is True:
+            # Pass the collected positional arguments along
+            return self._forward_compile(*args)
+        else:
+            return self._forward_no_compile(*args)
 
+    # This definition also accepts any positional arguments via *args
+    def _forward_no_compile(self, *args):
+        # Pass them along again
+        return self._forward(*args)
 
-    def forward(self, hidden_states, attention_mask=None):
+    @torch.compile
+    # Same pattern here
+    def _forward_compile(self, *args):
+        # Pass them along again
+        return self._forward(*args)
+
+    def _forward(self, hidden_states, attention_mask=None):
         """
         Args:
             hidden_states (torch.Tensor): Input tensor from encoder.
@@ -456,7 +472,25 @@ class TemporalUpsample(nn.Module):
                 output_padding=1
             )
 
-    def forward(self, x):
+    def forward(self, *args):
+        if self.training is True:
+            # Pass the collected positional arguments along
+            return self._forward_compile(*args)
+        else:
+            return self._forward_no_compile(*args)
+
+    # This definition also accepts any positional arguments via *args
+    def _forward_no_compile(self, *args):
+        # Pass them along again
+        return self._forward(*args)
+
+    @torch.compile
+    # Same pattern here
+    def _forward_compile(self, *args):
+        # Pass them along again
+        return self._forward(*args)
+
+    def _forward(self, x):
         """
         x shape: [B, T, H] or [B, K, T, H]
         output:  [B, 4T, output_dim] or [B, K, 4T, output_dim]
