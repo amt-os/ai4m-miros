@@ -323,7 +323,7 @@ class YourMT3(pl.LightningModule):
             base_dir = os.path.dirname(os.path.abspath(__file__))
             stat_path = os.path.join(base_dir, "musicfm", "data", "msd_stats.json")
             model_path = os.path.join(base_dir, "musicfm", "data", "pretrained_msd.pt")
-
+            
             if self.model_cfg["encoder"]["musicfm"]["is_flash"]: ## need to set bf16 or f16 for flash attention -- check to do manually if trainig fails
                 self.encoder = MusicFM25Hz(is_flash = True, 
                                         stat_path = stat_path, 
