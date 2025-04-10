@@ -15,6 +15,7 @@ model/musicfm/data/*
 *.sh
 *.pt
 !model/musicfm/data/pretrained_msd.pt
+!logs/Multi_longer_seq_length_frozen_enc_silu/le2bzt53/checkpoints/last.ckpt
 *.ckpt
 *.json
 model/t5mod_ori.py
