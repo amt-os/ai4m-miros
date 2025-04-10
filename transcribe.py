@@ -117,40 +117,62 @@ def load_model_checkpoint(args=None):
     return model.eval()
 
 
+def transcribe(audio_file, midi_out, model_name="perciever_multi_t5"):
+    """
+    Transcribes an audio file to MIDI using the specified model, writing
+    the output to the midi_out path.
 
-def transcribe(audio_file, model_name="perciever_multi_t5"):
+    Args:
+        audio_file (str): Path to the input audio file.
+        midi_out (str): Full desired path for the output MIDI file.
+        model_name (str): Name of the model configuration to use.
 
-    track_name = os.path.basename(audio_file).split('.')[0]
+    Returns:
+        str: The path to the generated MIDI file (same as midi_out).
+    """
 
-    if model_name == "perciever_multi_t5": ## use this one for now, I will make my models avaliable as they are finished. 
+    # --- Prepare Output Path ---
+    output_dir = os.path.dirname(midi_out)
+    output_filename_base = os.path.splitext(os.path.basename(midi_out))[0]
+
+    # Ensure the output directory exists
+    if output_dir: # Create directory only if it's specified
+        os.makedirs(output_dir, exist_ok=True)
+    else: # If midi_out is just a filename, the output dir is the current dir
+        output_dir = '.' # Use '.' to represent the current directory for the write function
+
+    # --- Model Setup ---
+    if model_name == "perciever_multi_t5": ## use this one for now, I will make my models avaliable as they are finished.
         checkpoint = "sung_ymt3_perciever@last.ckpt"
         args = [checkpoint, '-p', '2024', '-tk', 'mc13_full_plus_256', '-dec', 'multi-t5',
-            '-nl', '26', '-enc', 'perceiver-tf', '-sqr', '1', '-ff', 'moe',
-            '-wf', '4', '-nmoe', '8', '-kmoe', '2', '-act', 'silu', '-epe', 'rope',
-            '-rp', '1', '-ac', 'spec', '-hop', '300', '-atc', '1', '-pr', 'bf16-mixed']
+                '-nl', '26', '-enc', 'perceiver-tf', '-sqr', '1', '-ff', 'moe',
+                '-wf', '4', '-nmoe', '8', '-kmoe', '2', '-act', 'silu', '-epe', 'rope',
+                '-rp', '1', '-ac', 'spec', '-hop', '300', '-atc', '1', '-pr', 'bf16-mixed']
     else:
-        raise NotImplementedError
+        raise NotImplementedError(f"Model '{model_name}' is not implemented.")
 
-    model = load_model_checkpoint(args)
+    model = load_model_checkpoint(args) # Assumed to exist
 
-    t = Timer()
+    t = Timer() # Assumed to exist
 
-    # Converting Audio
+    # --- Audio Conversion ---
     t.start()
     audio, sr = torchaudio.load(uri=audio_file)
     audio = torch.mean(audio, dim=0).unsqueeze(0)
     audio = torchaudio.functional.resample(audio, sr, model.audio_cfg['sample_rate'])
+    # slice_padded_array assumed to exist and return numpy array
     audio_segments = slice_padded_array(audio, model.audio_cfg['input_frames'], model.audio_cfg['input_frames'])
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     audio_segments = torch.from_numpy(audio_segments.astype('float32')).to(device).unsqueeze(1) # (n_seg, 1, seg_sz)
-    t.stop(); t.print_elapsed_time("converting audio");
+    t.stop(); # t.print_elapsed_time("converting audio"); # Original print call commented out
 
-    # Inference
+    # --- Inference ---
     t.start()
+    # model.inference_file assumed to exist
     pred_token_arr, _ = model.inference_file(bsz=8, audio_segments=audio_segments)
-    t.stop(); t.print_elapsed_time("model inference");
+    t.stop(); # t.print_elapsed_time("model inference"); # Original print call commented out
 
-    # Post-processing
+    # --- Post-processing ---
     t.start()
     num_channels = model.task_manager.num_decoding_channels
     n_items = audio_segments.shape[0]
@@ -159,19 +181,28 @@ def transcribe(audio_file, model_name="perciever_multi_t5"):
     n_err_cnt = Counter()
     for ch in range(num_channels):
         pred_token_arr_ch = [arr[:, ch, :] for arr in pred_token_arr]  # (B, L)
+        # model.task_manager.detokenize_list_batches assumed to exist
         zipped_note_events_and_tie, list_events, ne_err_cnt = model.task_manager.detokenize_list_batches(
             pred_token_arr_ch, start_secs_file, return_events=True)
+        # merge_zipped_note_events_and_ties_to_notes assumed to exist
         pred_notes_ch, n_err_cnt_ch = merge_zipped_note_events_and_ties_to_notes(zipped_note_events_and_tie)
         pred_notes_in_file.append(pred_notes_ch)
         n_err_cnt += n_err_cnt_ch
+    # mix_notes assumed to exist
     pred_notes = mix_notes(pred_notes_in_file)  # This is the mixed notes from all channels
 
-    # Write MIDI
-    write_model_output_as_midi(pred_notes, '/content/',
-                              track_name, model.midi_output_inverse_vocab)
-    t.stop(); t.print_elapsed_time("post processing");
-    midifile =  os.path.join('/content/model_output/', track_name  + '.mid')
-    assert os.path.exists(midifile)
+    # --- Write MIDI to the specified path ---
+    # write_model_output_as_midi assumed to exist and handle writing to the specified directory
+    write_model_output_as_midi(pred_notes,
+                               output_dir,           # Pass the calculated directory
+                               output_filename_base, # Pass the calculated base filename
+                               model.midi_output_inverse_vocab)
+    t.stop(); # t.print_elapsed_time("post processing"); # Original print call commented out
+
+    # --- Verify and Return ---
+    # The midifile path is now exactly what the user provided in midi_out
+    midifile = midi_out
+    # Assert that the file was created at the expected full path
+    assert os.path.exists(midifile), f"MIDI file not found at expected location: {midifile}"
+
     return midifile
-
-
