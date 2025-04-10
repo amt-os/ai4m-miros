@@ -19,4 +19,4 @@ model/musicfm/data/*
 model/t5mod_ori.py
 model/adapter_utils_copy.py
 requirements.txt
-
+logs/.wandb_cache/*
