@@ -68,7 +68,7 @@ def load_model_checkpoint(args=None):
     parser.add_argument('-etk', '--eval-subtask-key', type=str, default='default', help='evaluation subtask key (default=default). See config/task.py for more options.')
     parser.add_argument('-t', '--onset-tolerance', type=float, default=0.05, help='onset tolerance (default=0.05).')
     parser.add_argument('-os', '--test-octave-shift', type=str2bool, default=False, help='test optimal octave shift (default=False). True or False')
-    parser.add_argument('-w', '--write-model-output', type=str2bool, default=True, help='write model test output to file (default=False). True or False')
+    parser.add_argument('-w', '--write-model-output', type=str, default=None, help='write model test output to file (default=False). path')
     # Trainer configurations
     parser.add_argument('-pr','--precision', type=str, default="bf16-mixed", help='precision (default="bf16-mixed") {32, 16, bf16, bf16-mixed}')
     parser.add_argument('-st', '--strategy', type=str, default='auto', help='strategy (default=auto). auto or deepspeed or ddp')
@@ -144,9 +144,9 @@ def transcribe(audio_file, midi_out, model_name="musicfm_multidec"):
     if model_name == "musicfm_multidec": ## use this one for now, I will make my models avaliable as they are finished.
         checkpoint = "le2bzt53@last.ckpt"
         project = "Multi_longer_seq_length_frozen_enc_silu"
-        args = [checkpoint, '-p', project, '-if', '87381', '-el', '1024', '-d', 'all_eval_final', 
+        args = [checkpoint, '-p', project, '-if', '87381', '-el', '1024',
         '-enc', 'musicfm', '-dpe', 'rope', '-sqr', '1', '-tk', 'mc13_full_plus_1024', '-dec', 'multi-dec',
-        '-st', 'ddp', '-wb', 'disabled', '-twe', 'False', '-w', 'False',]
+        '-st', 'ddp', '-wb', 'disabled', '-twe', 'False', '-w', output_dir,]
     else:
         raise NotImplementedError(f"Model '{model_name}' is not implemented.")
 
@@ -168,8 +168,9 @@ def transcribe(audio_file, midi_out, model_name="musicfm_multidec"):
 
     # --- Inference ---
     t.start()
+    with torch.cuda.amp.autocast(dtype=torch.bfloat16):
     # model.inference_file assumed to exist
-    pred_token_arr, _ = model.inference_file(bsz=8, audio_segments=audio_segments)
+        pred_token_arr, _ = model.inference_file(bsz=8, audio_segments=audio_segments)
     t.stop(); # t.print_elapsed_time("model inference"); # Original print call commented out
 
     # --- Post-processing ---
@@ -193,16 +194,16 @@ def transcribe(audio_file, midi_out, model_name="musicfm_multidec"):
 
     # --- Write MIDI to the specified path ---
     # write_model_output_as_midi assumed to exist and handle writing to the specified directory
-    write_model_output_as_midi(pred_notes,
+    midi_file = write_model_output_as_midi(pred_notes,
                                output_dir,           # Pass the calculated directory
                                output_filename_base, # Pass the calculated base filename
                                model.midi_output_inverse_vocab)
+
     t.stop(); # t.print_elapsed_time("post processing"); # Original print call commented out
 
     # --- Verify and Return ---
-    # The midifile path is now exactly what the user provided in midi_out
-    midifile = midi_out
+    
     # Assert that the file was created at the expected full path
-    assert os.path.exists(midifile), f"MIDI file not found at expected location: {midifile}"
+    assert os.path.exists(midi_file), f"MIDI file not found at expected location: {midifile}"
 
-    return midifile
+    return midi_file

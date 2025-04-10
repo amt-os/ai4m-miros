@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 import argparse
-
+from transcribe import transcribe
 def main():
     parser = argparse.ArgumentParser(description="Parse input/output files.")
     parser.add_argument("-i", "--input", required=True, help="Path to the input .mp3 file")

@@ -158,10 +158,10 @@ def write_model_output_as_midi(notes: List[Note],
                                output_inverse_vocab: Optional[Dict] = None,
                                output_dir_suffix: Optional[str] = None) -> None:
 
-    if output_dir_suffix is not None:
-        output_dir = os.path.join(output_dir, f"model_output/{output_dir_suffix}")
-    else:
-        output_dir = os.path.join(output_dir, "model_output")
+    #if output_dir_suffix is not None:
+    #    output_dir = os.path.join(output_dir, f"model_output/{output_dir_suffix}")
+    #else:
+    #    output_dir = os.path.join(output_dir, "model_output")
     os.makedirs(output_dir, exist_ok=True)
     output_file = os.path.join(output_dir, f"{track_id}.mid")
 
@@ -182,7 +182,7 @@ def write_model_output_as_midi(notes: List[Note],
 
     note_events = note2note_event(new_notes, return_activity=False)
     note_event2midi(note_events, output_file, output_inverse_vocab=output_inverse_vocab)
-
+    return output_file
 
 def write_err_cnt_as_json(
     track_id: str,
