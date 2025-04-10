@@ -117,7 +117,7 @@ def load_model_checkpoint(args=None):
     return model.eval()
 
 
-def transcribe(audio_file, midi_out, model_name="perciever_multi_t5"):
+def transcribe(audio_file, midi_out, model_name="musicfm_multidec"):
     """
     Transcribes an audio file to MIDI using the specified model, writing
     the output to the midi_out path.
@@ -140,16 +140,16 @@ def transcribe(audio_file, midi_out, model_name="perciever_multi_t5"):
         os.makedirs(output_dir, exist_ok=True)
     else: # If midi_out is just a filename, the output dir is the current dir
         output_dir = '.' # Use '.' to represent the current directory for the write function
-
-    # --- Model Setup ---
-    if model_name == "perciever_multi_t5": ## use this one for now, I will make my models avaliable as they are finished.
-        checkpoint = "sung_ymt3_perciever@last.ckpt"
-        args = [checkpoint, '-p', '2024', '-tk', 'mc13_full_plus_256', '-dec', 'multi-t5',
-                '-nl', '26', '-enc', 'perceiver-tf', '-sqr', '1', '-ff', 'moe',
-                '-wf', '4', '-nmoe', '8', '-kmoe', '2', '-act', 'silu', '-epe', 'rope',
-                '-rp', '1', '-ac', 'spec', '-hop', '300', '-atc', '1', '-pr', 'bf16-mixed']
+    
+    if model_name == "musicfm_multidec": ## use this one for now, I will make my models avaliable as they are finished.
+        checkpoint = "le2bzt53@last.ckpt"
+        project = "Multi_longer_seq_length_frozen_enc_silu"
+        args = [checkpoint, '-p', project, '-if', '87381', '-el', '1024', '-d', 'all_eval_final', 
+        '-enc', 'musicfm', '-dpe', 'rope', '-sqr', '1', '-tk', 'mc13_full_plus_1024', '-dec', 'multi-dec',
+        '-st', 'ddp', '-wb', 'disabled', '-twe', 'False', '-w', 'False',]
     else:
         raise NotImplementedError(f"Model '{model_name}' is not implemented.")
+
 
     model = load_model_checkpoint(args) # Assumed to exist
 
