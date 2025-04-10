@@ -20,3 +20,4 @@ model/t5mod_ori.py
 model/adapter_utils_copy.py
 requirements.txt
 logs/.wandb_cache/*
+git-lfs-3.2.0/*
