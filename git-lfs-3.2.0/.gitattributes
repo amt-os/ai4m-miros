@@ -1,0 +1,2 @@
+/share/prj-amt/amt/src_nando/logs/Multi_longer_seq_length_frozen_enc_silu/le2bzt53/checkpoints/last.ckpt filter=lfs diff=lfs merge=lfs -text
+/share/prj-amt/amt/src_nando/model/musicfm/data/pretrained_msd.pt filter=lfs diff=lfs merge=lfs -text
