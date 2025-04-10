@@ -511,6 +511,7 @@ class MultiChannelDecoderYMT3(YMT3DecoderPreTrainedModel):
         # Multi-channel parameters
         self.num_channels = config.num_channels
         self.training_chunk_size = config.training_chunk_size
+        #print("self.training_chunk_size", self.training_chunk_size )
 
         # Initialize weights and apply final processing
         self.post_init()

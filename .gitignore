@@ -14,4 +14,9 @@ model/musicfm/data/*
 *.out
 *.sh
 *.pt
+*.ckpt
+*.json
 model/t5mod_ori.py
+model/adapter_utils_copy.py
+requirements.txt
+

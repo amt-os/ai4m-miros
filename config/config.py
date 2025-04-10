@@ -100,7 +100,9 @@ model_cfg = {
             "is_flash": True, 
             "stat_path": os.path.join("musicfm", "data", "msd_stats.json"), 
             "model_path": os.path.join("musicfm", "data", "pretrained_msd.pt"),
-            "freeze": False,}
+            "freeze_params": False,
+            "freeze_bn_stats":True,
+            "finetuning_lr": 0.00005}
 
     },
     "decoder": {
@@ -162,8 +164,8 @@ shared_cfg = {
     "BSZ": { # global batch size is local_bsz * n_GPUs in DDP mode
         "train_sub": 12, #20, # sub-batch size is per CPU worker
         "train_local": 24, #40, # local batch size is per GPU in DDP mode
-        "validation": 52, # validation batch size is per GPU in DDP mode
-        "test": 52,
+        "validation": 64, # validation batch size is per GPU in DDP mode
+        "test": 64,
     },
     "AUGMENTATION": {
         "train_random_amp_range": [0.8, 1.1], # min and max amplitude scaling factor
@@ -198,14 +200,15 @@ shared_cfg = {
         "limit_train_batches": 1.0, # How much of training dataset to check (float = fraction, int = num_batches)
         "limit_val_batches": 1.0,
         "limit_test_batches": 1.0,
-        "gradient_clip_val": 1.0, # {0 or None} means don't clip.
-        "accumulate_grad_batches": 1, #1, # Accumulates grads every k batches. If set to 1, no effect.
+        "gradient_clip_val": 0.3, # {0 or None} means don't clip.
+        "accumulate_grad_batches": 2, #1, # Accumulates grads every k batches. If set to 1, no effect.
         "check_val_every_n_epoch": 1, #5, 1 for very large dataset such as EGMD
         "num_sanity_val_steps": 0,
+        "gradient_clip_algorithm":'norm',
     },
     "WANDB": {
-        "save_dir": "../logs",
-        "cache_dir": "../logs/.wandb_cache",
+        "save_dir": "./logs",
+        "cache_dir": "./logs/.wandb_cache",
         "resume": "allow",
         "anonymous": "allow", # {never, allow, must}
         "mode": "online", # {online, offline, disabled}

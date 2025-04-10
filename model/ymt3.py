@@ -332,7 +332,7 @@ class YourMT3(pl.LightningModule):
                 self.encoder = MusicFM25Hz(is_flash = False, 
                                         stat_path = stat_path, 
                                         model_path = model_path)
-            if self.model_cfg["encoder"]["musicfm"]["freeze"]:
+            if self.model_cfg["encoder"]["musicfm"]["freeze_params"]:
                 for param in self.encoder.parameters():
                     param.requires_grad = False
 
@@ -423,17 +423,17 @@ class YourMT3(pl.LightningModule):
 
     def configure_optimizers(self) -> None:
 
-        if self.encoder_type == "musicfm":
-            pretrained_encoder = True
+        if self.encoder_type == "musicfm" and (not self.model_cfg["encoder"]["musicfm"]["freeze_params"]):
+            pretrained_encoder_lr = self.model_cfg["encoder"]["musicfm"]["finetuning_lr"]
         else:
-            pretrained_encoder = False
+            pretrained_encoder_lr = None
 
         """Configure optimizer and scheduler"""
         optimizer, base_lr = get_optimizer(models_dict=self.named_parameters(),
                                            optimizer_name=self.hparams.optimizer_name,
                                            base_lr=self.hparams.base_lr,
                                            weight_decay=self.hparams.weight_decay,
-                                           pretrained_encoder = pretrained_encoder)
+                                           pretrained_encoder_lr = pretrained_encoder_lr)
 
         if self.hparams.optimizer_name.lower() == 'adafactor' and self.hparams.base_lr == None:
             print("Using AdaFactor with auto learning rate and no scheduler")
@@ -673,6 +673,9 @@ class YourMT3(pl.LightningModule):
 
             audio_segments = torch.cat([self.pitchshift(a, p[0].item()) for a, p in zip(audio_segments, pshift_steps)],
                                        dim=0)
+        peak_memory = torch.cuda.max_memory_allocated() / 1e9  # Convert bytes to GB
+        self.log('peak_memory_GB', peak_memory, prog_bar=True, on_step=True, sync_dist=True)
+        torch.cuda.reset_peak_memory_stats()
 
         loss = self(audio_segments, note_tokens)['loss']
         self.log('train_loss',
@@ -939,3 +942,39 @@ class YourMT3(pl.LightningModule):
         # self.log_dict(self.test_metrics_macro.bulk_compute(), sync_dist=True)
         # self.test_metrics_macro.bulk_reset()
     
+    # --- Updated Hook with Verification ---
+    def on_train_epoch_start(self):
+        """
+        Sets BatchNorm layers to eval mode when `freeze_bn_stats` is True for pretrained encoder,
+        and verifies that requires_grad status of affine parameters is unchanged.
+        """
+
+        if self.encoder_type == "musicfm":
+            if self.model_cfg["encoder"]["musicfm"]["freeze_bn_stats"]:
+                print(f"Epoch {self.current_epoch}: Setting BatchNorm modules to eval() mode.")
+                for name, module in self.named_modules(): # Use named_modules for better logging
+                    # Check if the module is a BatchNorm layer
+                    if isinstance(module, nn.modules.batchnorm._BatchNorm):
+                        # --- Verification Step (Optional but Recommended) ---
+                        initial_grad_status = {}
+                        if hasattr(module, 'weight') and module.weight is not None:
+                            initial_grad_status['weight'] = module.weight.requires_grad
+                        if hasattr(module, 'bias') and module.bias is not None:
+                            initial_grad_status['bias'] = module.bias.requires_grad
+                        # ----------------------------------------------------
+
+                        # Apply eval() - This is the core action
+                        module.eval()
+
+                        # --- Verification Step (Check After) ---
+                        final_grad_status = {}
+                        if hasattr(module, 'weight') and module.weight is not None:
+                            final_grad_status['weight'] = module.weight.requires_grad
+                        if hasattr(module, 'bias') and module.bias is not None:
+                            final_grad_status['bias'] = module.bias.requires_grad
+
+                        # Compare and report if anything unexpectedly changed
+                        if initial_grad_status != final_grad_status:
+                            print(f"  WARNING: requires_grad status changed for BatchNorm layer '{name}'!")
+                            print(f"    Before eval(): {initial_grad_status}")
+                            print(f"    After eval():  {final_grad_status}")

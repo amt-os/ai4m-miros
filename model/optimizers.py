@@ -169,7 +169,7 @@ def get_optimizer(models_dict: nn.ModuleDict,
                   optimizer_name: str,
                   base_lr: float,
                   weight_decay: float = 0.,
-                  pretrained_encoder: bool = False):
+                  pretrained_encoder_lr: float = None):
 
     # Determine default base_lr based on optimizer if not provided
     if optimizer_name.lower() == 'adamw':
@@ -186,11 +186,9 @@ def get_optimizer(models_dict: nn.ModuleDict,
     else:
         raise NotImplementedError(optimizer_name)
 
-    if pretrained_encoder: 
-        if base_lr is None:
-            encoder_lr = base_lr
-        else:
-            encoder_lr = base_lr * 0.01
+    if pretrained_encoder_lr is not None: 
+        encoder_lr = pretrained_encoder_lr
+        print("Fine-tuning encoder with lr:", pretrained_encoder_lr)
     else:
         encoder_lr = base_lr
 
@@ -208,7 +206,7 @@ def get_optimizer(models_dict: nn.ModuleDict,
             continue
 
         # Determine if parameter is part of the encoder
-        is_encoder = pretrained_encoder and 'encoder.' in n
+        is_encoder = (pretrained_encoder_lr is not None) and 'encoder.' in n
 
         # Determine if parameter should have no decay
         has_no_decay = any(nd in n for nd in no_decay)

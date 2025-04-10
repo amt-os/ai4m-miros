@@ -75,10 +75,12 @@ def initialize_trainer(args: argparse.Namespace,
     if args.strategy == 'deepspeed':
         strategy = pl.strategies.DeepSpeedStrategy(config=DEEPSPEED_CFG)
 
-    # validation interval
-    if stage == 'train' and args.val_interval is not None:
-        shared_cfg["TRAINER"]["check_val_every_n_epoch"] = None
-        shared_cfg["TRAINER"]["val_check_interval"] = int(args.val_interval)
+    if stage == 'train':
+        # validation interval
+        if args.val_interval is not None:
+            shared_cfg["TRAINER"]["check_val_every_n_epoch"] = None
+            shared_cfg["TRAINER"]["val_check_interval"] = int(args.val_interval)
+
 
     # define trainer
     sync_batchnorm = False
@@ -101,7 +103,7 @@ def initialize_trainer(args: argparse.Namespace,
             # sync-batchnorm
             if args.sync_batchnorm is True:
                 sync_batchnorm = True
-
+    print("Accumulating gradients:", shared_cfg["TRAINER"]["accumulate_grad_batches"], "clipping:", shared_cfg["TRAINER"]["gradient_clip_algorithm"], shared_cfg["TRAINER"]["gradient_clip_val"])
     train_params = dict(**shared_cfg["TRAINER"],
                         devices=args.num_gpus if args.num_gpus == 'auto' else int(args.num_gpus),
                         num_nodes=int(args.num_nodes),
@@ -111,7 +113,8 @@ def initialize_trainer(args: argparse.Namespace,
                         max_steps=args.max_steps if stage == 'train' else -1,
                         logger=wandb_logger,
                         callbacks=[checkpoint_callback, lr_monitor],
-                        sync_batchnorm=sync_batchnorm)
+                        sync_batchnorm=sync_batchnorm,
+                        )
     trainer = pl.trainer.trainer.Trainer(**train_params)
 
     # Update wandb logger (for DDP)
