@@ -1,2 +1,4 @@
 model/musicfm/data/pretrained_msd.pt filter=lfs diff=lfs merge=lfs -text
-logs/Multi_longer_seq_length_frozen_enc_silu/le2bzt53/checkpoints/last.ckpt filter=lfs diff=lfs merge=lfs -text
+logs/Multi_longer_seq_length_frozen_enc_silu/le2bzt53/checkpoints/last.ckpt_part_00 filter=lfs diff=lfs merge=lfs -text
+logs/Multi_longer_seq_length_frozen_enc_silu/le2bzt53/checkpoints/last.ckpt_part_01 filter=lfs diff=lfs merge=lfs -text
+logs/Multi_longer_seq_length_frozen_enc_silu/le2bzt53/checkpoints/last.ckpt_part_02 filter=lfs diff=lfs merge=lfs -text
