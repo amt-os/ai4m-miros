@@ -14,6 +14,7 @@ model/musicfm/data/*
 *.out
 *.sh
 *.pt
+!model/musicfm/data/pretrained_msd.pt
 *.ckpt
 *.json
 model/t5mod_ori.py
