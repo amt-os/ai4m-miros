@@ -3,7 +3,7 @@ import argparse
 import os
 import subprocess
 # Uncomment this once you have the transcribe function defined
-from transcribe import transcribe
+#from transcribe import transcribe
 
 def download_from_gdrive(file_id, dest_path):
     # Create the destination directory if it doesn't exist
