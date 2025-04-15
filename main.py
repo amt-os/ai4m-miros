@@ -5,34 +5,10 @@ import subprocess
 import requests
 #from transcribe import transcribe
 
-def download_file_from_google_drive(id, destination):
-    def get_confirm_token(response):
-        for key, value in response.cookies.items():
-            if key.startswith('download_warning'):
-                return value
-
-        return None
-
-    def save_response_content(response, destination):
-        CHUNK_SIZE = 32768
-        os.makedirs(os.path.dirname(destination), exist_ok=True)
-        with open(destination, "wb") as f:
-            for chunk in response.iter_content(CHUNK_SIZE):
-                if chunk: # filter out keep-alive new chunks
-                    f.write(chunk)
-
-    URL = "https://docs.google.com/uc?export=download"
-
-    session = requests.Session()
-
-    response = session.get(URL, params = { 'id' : id }, stream = True)
-    token = get_confirm_token(response)
-
-    if token:
-        params = { 'id' : id, 'confirm' : token }
-        response = session.get(URL, params = params, stream = True)
-
-    save_response_content(response, destination)    
+def download_from_gdrive(file_id, destination):
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    url = f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t"
+    subprocess.run(["curl", "-L", "-o", destination, url], check=True) 
 
 
 def main():
@@ -53,14 +29,14 @@ def main():
     # Download fine-tuned model if missing
     if not os.path.isfile(fine_tuned_path):
         print(f"Checkpoint not found at {fine_tuned_path}. Downloading...")
-        download_file_from_google_drive(fine_tuned_id, fine_tuned_path)
+        download_from_gdrive(fine_tuned_id, fine_tuned_path)
     else:
         print(f"Found fine-tuned checkpoint at {fine_tuned_path}.")
 
     # Download pretrained model if missing
     if not os.path.isfile(pretrained_path):
         print(f"Pretrained model not found at {pretrained_path}. Downloading...")
-        download_file_from_google_drive(pretrained_id, pretrained_path)
+        download_from_gdrive(pretrained_id, pretrained_path)
     else:
         print(f"Found pretrained weights at {pretrained_path}.")
 
