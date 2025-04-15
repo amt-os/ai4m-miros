@@ -2,35 +2,38 @@
 import argparse
 import os
 import subprocess
-# Uncomment this once you have the transcribe function defined
+import requests
 #from transcribe import transcribe
 
-def download_from_gdrive(file_id, dest_path):
-    # Create the destination directory if it doesn't exist
-    os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+def download_file_from_google_drive(id, destination):
+    def get_confirm_token(response):
+        for key, value in response.cookies.items():
+            if key.startswith('download_warning'):
+                return value
 
-    print(f"Downloading from Google Drive to {dest_path}...")
-    cookie_path = "/tmp/gdrive_cookie.txt"
+        return None
 
-    # Step 1: Get the confirmation token
-    confirm_cmd = [
-        "curl", "-sc", cookie_path,
-        f"https://drive.google.com/uc?export=download&id={file_id}"
-    ]
-    confirm_result = subprocess.run(confirm_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    confirm_token = ""
-    for line in confirm_result.stdout.decode().splitlines():
-        if "confirm=" in line:
-            confirm_token = line.split("confirm=")[-1].split("&")[0]
-            break
+    def save_response_content(response, destination):
+        CHUNK_SIZE = 32768
 
-    # Step 2: Download the file using the confirmation token
-    download_cmd = [
-        "curl", "-Lb", cookie_path,
-        f"https://drive.google.com/uc?export=download&confirm={confirm_token}&id={file_id}",
-        "-o", dest_path
-    ]
-    subprocess.run(download_cmd, check=True)
+        with open(destination, "wb") as f:
+            for chunk in response.iter_content(CHUNK_SIZE):
+                if chunk: # filter out keep-alive new chunks
+                    f.write(chunk)
+
+    URL = "https://docs.google.com/uc?export=download"
+
+    session = requests.Session()
+
+    response = session.get(URL, params = { 'id' : id }, stream = True)
+    token = get_confirm_token(response)
+
+    if token:
+        params = { 'id' : id, 'confirm' : token }
+        response = session.get(URL, params = params, stream = True)
+
+    save_response_content(response, destination)    
+
 
 def main():
     parser = argparse.ArgumentParser(description="Parse input/output files.")
@@ -50,14 +53,14 @@ def main():
     # Download fine-tuned model if missing
     if not os.path.isfile(fine_tuned_path):
         print(f"Checkpoint not found at {fine_tuned_path}. Downloading...")
-        download_from_gdrive(fine_tuned_id, fine_tuned_path)
+        download_file_from_google_drive(fine_tuned_id, fine_tuned_path)
     else:
         print(f"Found fine-tuned checkpoint at {fine_tuned_path}.")
 
     # Download pretrained model if missing
     if not os.path.isfile(pretrained_path):
         print(f"Pretrained model not found at {pretrained_path}. Downloading...")
-        download_from_gdrive(pretrained_id, pretrained_path)
+        download_file_from_google_drive(pretrained_id, pretrained_path)
     else:
         print(f"Found pretrained weights at {pretrained_path}.")
 
