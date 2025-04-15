@@ -2,8 +2,7 @@
 import argparse
 import os
 import subprocess
-import requests
-#from transcribe import transcribe
+from transcribe import transcribe
 
 def download_from_gdrive(file_id, destination):
     os.makedirs(os.path.dirname(destination), exist_ok=True)
@@ -42,7 +41,7 @@ def main():
 
     # Call the transcription process
     print(f"Transcribing {mp3_path} -> {midi_path}")
-    #transcribe(mp3_path, midi_path)
+    transcribe(mp3_path, midi_path)
 
 if __name__ == "__main__":
     main()
