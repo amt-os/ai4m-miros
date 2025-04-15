@@ -15,7 +15,7 @@ def download_file_from_google_drive(id, destination):
 
     def save_response_content(response, destination):
         CHUNK_SIZE = 32768
-
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
         with open(destination, "wb") as f:
             for chunk in response.iter_content(CHUNK_SIZE):
                 if chunk: # filter out keep-alive new chunks
