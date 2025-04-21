@@ -1,37 +1,27 @@
 name: miros
 channels:
   - conda-forge
-  - pytorch           # official PyTorch channel (or keep only conda-forge if you prefer)
+  - nvidia      # NEW
+  - pytorch
   - defaults
 dependencies:
-  # --- core runtime ---
   - python=3.10
-  - pip               # must be explicit
-  - numpy>=1.23
+  - pip
+  - pytorch::pytorch=2.4.1
+  - pytorch::torchaudio=2.4.1
+  - nvidia::pytorch-cuda=12.1   # meta‑package, no “cudatoolkit=” line!
+  - numpy
   - scipy
   - pandas
   - scikit-learn
-  - cudatoolkit=12.1  # or remove if the competition uses CPU nodes
 
-  # --- PyTorch & audio ---
-  - pytorch::pytorch=2.4.1   # comes pre‑built for the selected CUDA
-  - pytorch::torchaudio=2.4.1
-
-  # --- install‑with‑pip block *after* torch is present ---
   - pip:
-      # ML / Lightning
       - lightning==2.4.0
       - transformers==4.48.3
       - torchmetrics==1.4.2
-
-      # MIR stack
       - librosa==0.10.2.post1
-      - pretty‑midi
+      - pretty-midi
       - mirdata
       - git+https://github.com/craffel/mir_eval.git@master
-
-      # training utils
       - git+https://github.com/katsura-jp/pytorch-cosine-annealing-with-warmup.git@master
-
-      # optional ‑ will build against the *installed* torch
-      - flash‑attn==2.7.2.post1   # drop if the cluster is CPU‑only
+      - flash-attn==2.7.2.post1   # keep only if the GPU nodes support SM >= 80
