@@ -1,27 +1,58 @@
-name: miros
+# -----------------------------------------------------------------------------
+#  Environment for MIROS submission – ALWAYS GPU
+# -----------------------------------------------------------------------------
+name: miros          # ← must match the grader’s activation name
 channels:
   - conda-forge
-  - nvidia      # NEW
   - pytorch
   - defaults
+  - nvidia
 dependencies:
+  # --------------------------------------------------------------------------
+  # Core runtime
+  # --------------------------------------------------------------------------
   - python=3.10
   - pip
-  - pytorch::pytorch=2.4.1
-  - pytorch::torchaudio=2.4.1
-  - nvidia::pytorch-cuda=12.1   # meta‑package, no “cudatoolkit=” line!
   - numpy
   - scipy
   - pandas
   - scikit-learn
+  - tqdm                       # progress bars (lightning needs it)
 
+  # --------------------------------------------------------------------------
+  # PyTorch + CUDA 11.8 wheels (self‑contained)
+  # --------------------------------------------------------------------------
+  - pytorch::pytorch=2.4.1
+  - pytorch::torchaudio=2.4.1
+  - pytorch::pytorch-cuda=12.1   # meta‑package brings the right cudatoolkit
+
+  # --------------------------------------------------------------------------
+  # Audio / tensor helpers
+  # --------------------------------------------------------------------------
+  - einops                     # rearrange / repeat helpers
+  - h5py                       # HDF5 checkpoints                # I/O backend used by librosa
+  - soxr                       # high‑quality resampling
+
+  # --------------------------------------------------------------------------
+  # Everything that must be built/installed AFTER torch is present
+  # --------------------------------------------------------------------------
   - pip:
+      # Training frameworks / metrics
       - lightning==2.4.0
-      - transformers==4.48.3
       - torchmetrics==1.4.2
+      - transformers==4.48.3
+      - soundfile
+      - wandb
+      - matplotlib
+      - pytest
+      # Music‑information‑retrieval stack
       - librosa==0.10.2.post1
       - pretty-midi
       - mirdata
-      - git+https://github.com/craffel/mir_eval.git@master
-      - git+https://github.com/katsura-jp/pytorch-cosine-annealing-with-warmup.git@master
-      - flash-attn==2.7.2.post1   # keep only if the GPU nodes support SM >= 80
+      - git+https://github.com/craffel/mir_eval.git
+
+      # Scheduler util
+      - git+https://github.com/katsura-jp/pytorch-cosine-annealing-with-warmup.git
+
+      # GPU‑only fast attention; comment out if the cluster has < Ampere GPUs
+      - flash-attn==2.7.2.post1
